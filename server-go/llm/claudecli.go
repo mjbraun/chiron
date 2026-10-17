@@ -243,7 +243,14 @@ func cliEnv(configDir string) []string {
 		// away (the log showed calls ending at exact even minutes, one
 		// abort per two). Eight minutes for the first byte, twenty-five
 		// for the whole request.
-		"CLAUDE_STREAM_FIRST_BYTE_TIMEOUT_MS=480000", "API_TIMEOUT_MS=1500000")
+		"CLAUDE_STREAM_FIRST_BYTE_TIMEOUT_MS=480000", "API_TIMEOUT_MS=1500000",
+		// Once the stream is open the CLI's byte watchdog aborts it after
+		// three minutes with no bytes, which a long think on an 80 KB
+		// authoring prompt exceeds: it retries once, falls back to a
+		// non-streaming request, and returns an empty result after six
+		// to seven minutes (a third of the author calls on 2026-10-17).
+		// Both idle watchdogs wait as long as the whole request may.
+		"CLAUDE_BYTE_STREAM_IDLE_TIMEOUT_MS=1500000", "CLAUDE_STREAM_IDLE_TIMEOUT_MS=1500000")
 	if configDir != "" {
 		_ = os.MkdirAll(configDir, 0o755)
 		env = append(env, "CLAUDE_CONFIG_DIR="+configDir)

@@ -210,11 +210,15 @@ func TestCallsKeepADebugFileUnderTheConfigDir(t *testing.T) {
 // The CLI gives the API two minutes to send a first byte, then aborts
 // and retries; when the API queues a large request for longer than
 // that, every attempt is thrown away and the call only ends at our
-// deadline. The server's calls wait longer for the first byte and for
-// the whole request.
+// deadline. Once the stream is open it also aborts after three minutes
+// with no bytes, which a long think on an authoring prompt exceeds; the
+// CLI then retries once, falls back to a non-streaming request, and
+// hands back an empty result. The server's calls wait longer for the
+// first byte, for a quiet stream, and for the whole request.
 func TestCallsWaitLongerForTheFirstByte(t *testing.T) {
 	env := strings.Join(cliEnv(""), "\n")
-	for _, want := range []string{"CLAUDE_STREAM_FIRST_BYTE_TIMEOUT_MS=480000", "API_TIMEOUT_MS=1500000"} {
+	for _, want := range []string{"CLAUDE_STREAM_FIRST_BYTE_TIMEOUT_MS=480000", "API_TIMEOUT_MS=1500000",
+		"CLAUDE_BYTE_STREAM_IDLE_TIMEOUT_MS=1500000", "CLAUDE_STREAM_IDLE_TIMEOUT_MS=1500000"} {
 		if !strings.Contains(env, want) {
 			t.Errorf("env lacks %s", want)
 		}

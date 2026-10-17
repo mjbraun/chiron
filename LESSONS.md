@@ -346,6 +346,22 @@ symptom, the cause, what to do. Add to it in the same commit as the fix.
   the first for a generated book, whose units were written by a model.
   A chapter stored before this change has no record either; it gains one
   when it is next built.
+- **A third of authoring calls came back empty after six to seven minutes
+  (2026-10-17).** The server logged `1 KB reply` then `unparseable output:
+  no JSON object`, on chapters with nothing to refuse. The CLI's per-call
+  debug log (`server/claude/debug/`, kept only on a deadline kill) showed
+  the cause: once the stream is open, the CLI's byte watchdog aborts it
+  after 180 s with no bytes ("Streaming idle timeout (byte-level)"), which
+  a long think on an 80 KB authoring prompt exceeds; it retries once
+  ("after thinking-only yield"), falls back to a non-streaming request,
+  and exits 0 with an empty `result`. Two idle windows plus overhead is
+  the six to seven minutes. `cliEnv` now sets
+  `CLAUDE_BYTE_STREAM_IDLE_TIMEOUT_MS` and `CLAUDE_STREAM_IDLE_TIMEOUT_MS`
+  to the request timeout, beside the first-byte setting that fixed the
+  same shape of loss at the start of a call. The CLI clamps the byte
+  value at 1,800,000 ms. The watchdog's env names are in the CLI bundle
+  (`grep -a -o "CLAUDE_[A-Z_]*IDLE[A-Z_]*"`), not in its docs.
+
 
 ## Mac side
 
