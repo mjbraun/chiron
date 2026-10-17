@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/mjbraun/chiron/server/devagent"
 	"github.com/mjbraun/chiron/server/httpapi"
 )
 
@@ -23,6 +24,7 @@ func main() {
 	// time once and looked like an app bug.
 	addr := flag.String("addr", ":8080", "listen address")
 	configPath := flag.String("config", "config.yaml", "path to config.yaml")
+	spriteAPI := flag.String("sprite-api", "/.sprite/api.sock", "the sprite runtime's API, which holds the sprite awake while a book is generated")
 	flag.Parse()
 
 	abs, err := filepath.Abs(*configPath)
@@ -36,6 +38,12 @@ func main() {
 	srv, err := httpapi.New(cfg, filepath.Dir(abs))
 	if err != nil {
 		log.Fatalf("start: %v", err)
+	}
+	// On a sprite the runtime's API holds it awake while a book is
+	// generated or a primer authored; nothing else keeps it from pausing
+	// once the client that asked has gone.
+	if _, err := os.Stat(*spriteAPI); err == nil {
+		srv.Awake = devagent.SpriteTasks{Socket: *spriteAPI}
 	}
 
 	server := &http.Server{

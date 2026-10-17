@@ -89,18 +89,19 @@ const (
 	renewEvery = 5 * time.Minute
 )
 
-// keepAwake holds the machine awake for one request and returns what
-// lets it go. A hold that cannot be made is logged, not fatal: the work
-// still runs, only slower if the sprite pauses.
-func (a *Agent) keepAwake(id string) (release func()) {
-	if a.Awake == nil {
+// KeepAwake holds the machine awake for one piece of work and returns
+// what lets it go: a request on the agent, a book's generation or a
+// primer's authoring on the server. A nil keeper holds nothing, which is
+// the case off the sprite. A hold that cannot be made is logged, not
+// fatal: the work still runs, only slower if the sprite pauses. every is
+// how often the hold is renewed; zero means renewEvery.
+func KeepAwake(k Keeper, name string, every time.Duration) (release func()) {
+	if k == nil {
 		return func() {}
 	}
-	name := "request-" + id
-	if err := a.Awake.Hold(name, holdFor); err != nil {
+	if err := k.Hold(name, holdFor); err != nil {
 		log.Printf("keep awake: %v", err)
 	}
-	every := a.RenewEvery
 	if every <= 0 {
 		every = renewEvery
 	}
@@ -114,7 +115,7 @@ func (a *Agent) keepAwake(id string) (release func()) {
 			case <-stop:
 				return
 			case <-t.C:
-				if err := a.Awake.Renew(name, holdFor); err != nil {
+				if err := k.Renew(name, holdFor); err != nil {
 					log.Printf("keep awake: %v", err)
 				}
 			}
@@ -123,8 +124,13 @@ func (a *Agent) keepAwake(id string) (release func()) {
 	return func() {
 		close(stop)
 		<-done
-		if err := a.Awake.Release(name); err != nil {
+		if err := k.Release(name); err != nil {
 			log.Printf("keep awake: %v", err)
 		}
 	}
+}
+
+// keepAwake holds the machine awake for one request.
+func (a *Agent) keepAwake(id string) (release func()) {
+	return KeepAwake(a.Awake, "request-"+id, a.RenewEvery)
 }

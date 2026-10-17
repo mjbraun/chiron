@@ -169,3 +169,26 @@ func TestAFailedRequestReleasesTheSprite(t *testing.T) {
 		t.Fatalf("status %s", got.Status)
 	}
 }
+
+// Any long piece of work, not only a request, can hold the sprite: a
+// book's generation on the server runs for hours with no one connected.
+func TestKeepAwakeHoldsRenewsAndReleasesAnyWork(t *testing.T) {
+	k := &fakeKeeper{}
+	release := KeepAwake(k, "generate-x", 5*time.Millisecond)
+	time.Sleep(40 * time.Millisecond)
+	release()
+	ev := k.seen()
+	if len(ev) < 3 || ev[0] != "hold generate-x" || ev[len(ev)-1] != "release generate-x" {
+		t.Fatalf("events %v: want a hold first and a release last", ev)
+	}
+	for _, e := range ev[1 : len(ev)-1] {
+		if e != "renew generate-x" {
+			t.Fatalf("events %v: only renewals between the hold and the release", ev)
+		}
+	}
+}
+
+// Off the sprite there is nothing to hold, and the work runs the same.
+func TestKeepAwakeWithoutAKeeperDoesNothing(t *testing.T) {
+	KeepAwake(nil, "generate-x", time.Millisecond)()
+}

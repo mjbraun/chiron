@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/mjbraun/chiron/server/corpus"
+	"github.com/mjbraun/chiron/server/devagent"
 	"github.com/mjbraun/chiron/server/llm"
 	"github.com/mjbraun/chiron/server/primer"
 	"github.com/mjbraun/chiron/server/render"
@@ -467,6 +468,7 @@ func (s *Server) handlePrimerBuild(w http.ResponseWriter, r *http.Request) {
 		s.renders.Add(1)
 		go func() {
 			defer s.renders.Done()
+			defer devagent.KeepAwake(s.Awake, "primer-"+m.ID, s.RenewEvery)()
 			s.authorPrimer(m, brief)
 		}()
 		writeJSON(w, http.StatusOK, map[string]any{"subject": m.ID, "status": m.Status, "title": m.Title})

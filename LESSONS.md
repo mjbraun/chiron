@@ -361,6 +361,17 @@ symptom, the cause, what to do. Add to it in the same commit as the fix.
   same shape of loss at the start of a call. The CLI clamps the byte
   value at 1,800,000 ms. The watchdog's env names are in the CLI bundle
   (`grep -a -o "CLAUDE_[A-Z_]*IDLE[A-Z_]*"`), not in its docs.
+- **A book build died "interrupted by a restart" and, another night, as a
+  run of 40-53 minute author timeouts (2026-10-16/17).** The sprite pauses
+  when no one is connected, and only the dev agent held it awake (a
+  runtime task per request). A generation job runs for hours after the
+  client that asked has gone, so the server now holds a task for each
+  book generation (`generate-<slug>`) and primer authoring
+  (`primer-<id>`) through `devagent.KeepAwake`, released when the job
+  ends either way. Wired in `cmd/chiron-server` from `-sprite-api`
+  (`/.sprite/api.sock`), like the agent. `sprite-env curl /v1/tasks`
+  lists the holds.
+
 
 
 ## Mac side

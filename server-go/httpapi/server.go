@@ -26,6 +26,7 @@ import (
 	"github.com/mjbraun/chiron/server/agent"
 	"github.com/mjbraun/chiron/server/auth"
 	"github.com/mjbraun/chiron/server/corpus"
+	"github.com/mjbraun/chiron/server/devagent"
 	"github.com/mjbraun/chiron/server/devreq"
 	"github.com/mjbraun/chiron/server/llm"
 	"github.com/mjbraun/chiron/server/pages"
@@ -218,6 +219,14 @@ type Server struct {
 	// renders tracks eager background page renders so tests (and shutdown)
 	// can wait for them instead of racing temp-dir cleanup.
 	renders sync.WaitGroup
+
+	// Awake holds the sprite awake while a book is generated or a primer
+	// authored; nil holds nothing. The sprite pauses when no one is
+	// connected, and a job that runs for hours has no one connected for
+	// most of them. RenewEvery is how often the hold is renewed (five
+	// minutes when zero).
+	Awake      devagent.Keeper
+	RenewEvery time.Duration
 }
 
 func New(cfg *Config, root string) (*Server, error) {

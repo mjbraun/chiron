@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strconv"
 
+	"github.com/mjbraun/chiron/server/devagent"
 	"github.com/mjbraun/chiron/server/generate"
 	"github.com/mjbraun/chiron/server/sources"
 )
@@ -16,6 +17,7 @@ import (
 // planOnly it stops at the syllabus, done, so the plan can be read before
 // a second request authors from it.
 func (s *Server) generate(slug, title, brief string, named []string, planOnly bool) {
+	defer devagent.KeepAwake(s.Awake, "generate-"+slug, s.RenewEvery)()
 	parent := filepath.Dir(s.root)
 	outDir := filepath.Join(parent, "corpus-"+slug)
 
