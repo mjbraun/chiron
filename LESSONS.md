@@ -5,6 +5,21 @@ symptom, the cause, what to do. Add to it in the same commit as the fix.
 
 ## iPad app
 
+- **A book past its pretest on the iPad opened on the pretest on the
+  phone, again (2026-10-22).** The sprite's record of the Agent Auth book
+  stopped at u4 "started": no `pretest` event, no `annotations/u4.json`,
+  so the phone was right by the server. The device marked the pretest
+  done (`pretestDone`, persisted) before its exchange went, so a pretest
+  answered while the sprite was asleep or the link was down failed with
+  "The server can't be reached", and leaving instead of Try again kept
+  the device in the prose with the server never told; the position never
+  followed either, since it goes up with the marks only once the reader
+  is in the prose. The exchange now marks the pretest done on its way
+  back, so a device that could not send its answers is asked again, like
+  the next one. The sign in `events.jsonl`: `unit_started` and nothing
+  for the unit after it, while the iPad reads the chapter. Rule as before:
+  anything a second device needs to land in the right place is on the
+  server before the device acts on it.
 - **A chapter opened again showed every beat blank (2026-10-16).** The
   page renders each beat fresh in `initChapter`, and the answers it had
   posted over the bridge lived only in the session's `beats.json`, which

@@ -538,6 +538,43 @@ final class BookSessionTests: XCTestCase {
         guard case .reading = t.screen else { return XCTFail("\(t.screen)") }
     }
 
+    /// The pretest is done when the server has its answers, not when they
+    /// were given. The device marked it done before the exchange went, so
+    /// a pretest answered while the server was away was lost: this device
+    /// went on into the prose, the server never heard of it, and a phone
+    /// opening the book was asked it again (2026-10-22). Try again sends
+    /// the same answers; a reader who leaves instead is asked here too.
+    func testAPretestTheServerNeverTookIsNotDoneHere() async {
+        fake.onState = { [unowned self] _ in self.fixture(BookState.self, "state") }
+        fake.onChapter = { [unowned self] _ in
+            ChapterStatus(chapter: self.chapterWithPretest("u1"), authoring: false, authoringError: "")
+        }
+        let s = session()
+        await s.open()
+        guard case .pretest = s.screen else { return XCTFail("\(s.screen)") }
+
+        // The server is away for the answers.
+        await s.submitPretest([ItemResponse(itemId: "u1-p1", response: "a string", selectedIndex: nil, confidence: 2)])
+        guard case .error = s.screen else { return XCTFail("\(s.screen)") }
+
+        // Opened again before the answers went: the pretest is still to take.
+        let t = session()
+        await t.open()
+        guard case .pretest = t.screen else { return XCTFail("\(t.screen)") }
+
+        // Try again sends the same answers, and the prose follows.
+        fake.onExchange = { [unowned self] _ in self.deliversNothing() }
+        await s.retry()
+        XCTAssertEqual(fake.exchanges.last?.phase, "pretest")
+        XCTAssertEqual(fake.exchanges.last?.pretestResponses.map(\.itemId), ["u1-p1"])
+        guard case .reading = s.screen else { return XCTFail("\(s.screen)") }
+
+        // And now it is done on every device.
+        let u = session()
+        await u.open()
+        guard case .reading = u.screen else { return XCTFail("\(u.screen)") }
+    }
+
     func testServerAwayIsAnErrorScreenAndTryAgainRecovers() async {
         let s = session()
         await s.open()

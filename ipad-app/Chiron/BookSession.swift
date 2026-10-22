@@ -469,8 +469,12 @@ final class BookSession: ObservableObject {
                                         selectedIndex: level - 1, confidence: 3)])
     }
 
+    /// The pretest is done once the server has its answers, not once they
+    /// were given: marked done before the exchange went, a pretest
+    /// answered while the server was away was lost here and asked again
+    /// on the next device (2026-10-22). The exchange marks it on its way
+    /// back, so Try again with the same answers counts as well.
     func submitPretest(_ responses: [ItemResponse]) async {
-        pretestDone = true
         var req = ExchangeRequest(subject: subjectID, phase: "pretest", unit: chapter?.unit)
         req.pretestResponses = responses
         await run(req, wait: .grading, keepReadingOnNil: true)
@@ -575,6 +579,8 @@ final class BookSession: ObservableObject {
 
     /// `send` is the request on the wire - the exchange by default, the ink
     /// check-in for handwriting; `req` describes it for the handling after.
+    /// A failed one leaves the error screen with the same request behind
+    /// Try again.
     private func run(_ req: ExchangeRequest, wait kind: Wait, keepReadingOnNil: Bool = false,
                      send: (() async throws -> ExchangeResponse)? = nil) async {
         // One exchange at a time. The buttons that trigger exchanges stay on
@@ -599,6 +605,9 @@ final class BookSession: ObservableObject {
         }
         bookState = resp.state
         lastResults = resp.results
+        // The server has the pretest's answers: the chapter's check-in is
+        // taken, here and on every other device.
+        if !req.pretestResponses.isEmpty { pretestDone = true }
         if let ch = resp.chapter {
             setChapter(ch)
             // The chapter in hand supersedes any promise of one. A wait kept
