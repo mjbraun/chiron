@@ -41,6 +41,8 @@ func (f *writeFake) serve(w http.ResponseWriter, r *http.Request) {
 		enc.Encode(map[string]any{"id": "piece-0000abcd", "version": 8})
 	case key == "POST /pieces/piece-0000abcd/revisions":
 		enc.Encode(map[string]any{"n": 1, "major": true})
+	case key == "DELETE /pieces/piece-0000abcd/notes/note-1":
+		enc.Encode(map[string]any{"deleted": "note-1"})
 	case key == "GET /writing/settings":
 		enc.Encode(map[string]any{"passes": []map[string]any{{"id": "accuracy", "name": "Accuracy", "notes": true}, {"id": "sanding", "name": "Sanding"}}})
 	case strings.HasSuffix(key, "/notes"), strings.HasSuffix(key, "/reviews"):
@@ -158,5 +160,15 @@ func TestWriteTextAndRevisionBuildAHistory(t *testing.T) {
 	out, _ = run(c, "write", []string{"passes"}, nil)
 	if !strings.Contains(out, "accuracy") || !strings.Contains(out, "reads the notes") {
 		t.Fatalf("passes: %q", out)
+	}
+}
+
+func TestWriteUnnoteRemovesTheNote(t *testing.T) {
+	c, f := writeClient(t)
+	if _, err := run(c, "write", []string{"unnote", "piece-0000abcd", "note-1"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if f.seen[len(f.seen)-1] != "DELETE /pieces/piece-0000abcd/notes/note-1" {
+		t.Fatalf("seen: %v", f.seen)
 	}
 }
