@@ -739,6 +739,11 @@ struct PassEditor: View {
         Form {
             Section("Name") { TextField("Name", text: $pass.name) }
             Section {
+                Toggle("Reads the piece's notes", isOn: Binding(get: { pass.notes ?? false }, set: { pass.notes = $0 }))
+            } footer: {
+                Text("The notes, sources and reviews go with the draft, for checking it against them. Other drafts never do.")
+            }
+            Section {
                 TextEditor(text: $pass.prompt).frame(minHeight: 220).font(Typography.serif(15))
             } header: {
                 Text("What this pass looks for")

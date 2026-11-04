@@ -23,6 +23,9 @@ const writeUsage = `  chiron write new -title T [-file F] [-prompt P]
                                        source, draft or review
   chiron write review ID -name N -file F
                                        a review someone gave, pinned to the draft
+  chiron write text ID -file F         replace the draft with the file's text
+  chiron write revision ID [-note N]   mark the draft as it stands a revision
+  chiron write passes                  the pass library, by id and name
   chiron write show ID                 the piece, its notes and its runs
   chiron pdf FILE [-title T]           put a PDF in the library
   chiron shelve ID -shelf NAME         file a row on a shelf, made if need be
@@ -39,6 +42,30 @@ func (c *client) write(args []string) (string, error) {
 		return c.writeNote(args[1:])
 	case "review":
 		return c.writeReview(args[1:])
+	case "text":
+		return c.writeText(args[1:])
+	case "revision":
+		return c.writeRevision(args[1:])
+	case "passes":
+		var set struct {
+			Passes []struct {
+				ID    string `json:"id"`
+				Name  string `json:"name"`
+				Notes bool   `json:"notes"`
+			} `json:"passes"`
+		}
+		if err := c.call("GET", "/writing/settings", nil, &set); err != nil {
+			return "", err
+		}
+		var b strings.Builder
+		for _, p := range set.Passes {
+			reads := ""
+			if p.Notes {
+				reads = "  (reads the notes)"
+			}
+			fmt.Fprintf(&b, "%-20s %s%s\n", p.ID, p.Name, reads)
+		}
+		return b.String(), nil
 	case "show":
 		if len(args) < 2 {
 			return "", fmt.Errorf("%w: write show needs a piece id", errUsage)
@@ -88,6 +115,52 @@ func (c *client) writeNew(args []string) (string, error) {
 			return "", err
 		}
 	} else if err := c.call("GET", "/pieces/"+p.ID, nil, &out); err != nil {
+		return "", err
+	}
+	return pretty(out), nil
+}
+
+func (c *client) writeText(args []string) (string, error) {
+	fs := flags("write text", args)
+	file := fs.String("file", "", "the draft's new text")
+	id, err := idOf(fs, args)
+	if err != nil {
+		return "", err
+	}
+	if *file == "" {
+		return "", fmt.Errorf("%w: write text needs -file", errUsage)
+	}
+	b, err := os.ReadFile(*file)
+	if err != nil {
+		return "", err
+	}
+	var cur struct {
+		Piece struct {
+			Version int `json:"version"`
+		} `json:"piece"`
+	}
+	if err := c.call("GET", "/pieces/"+id, nil, &cur); err != nil {
+		return "", err
+	}
+	var out struct {
+		ID      string `json:"id"`
+		Version int    `json:"version"`
+	}
+	if err := c.call("PUT", "/pieces/"+id, map[string]any{"base_version": cur.Piece.Version, "text": string(b)}, &out); err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("%s is at version %d\n", out.ID, out.Version), nil
+}
+
+func (c *client) writeRevision(args []string) (string, error) {
+	fs := flags("write revision", args)
+	note := fs.String("note", "", "what this revision is")
+	id, err := idOf(fs, args)
+	if err != nil {
+		return "", err
+	}
+	var out json.RawMessage
+	if err := c.call("POST", "/pieces/"+id+"/revisions", map[string]string{"note": *note}, &out); err != nil {
 		return "", err
 	}
 	return pretty(out), nil

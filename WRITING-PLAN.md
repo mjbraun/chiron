@@ -46,6 +46,10 @@ supplies wording and never praises.
   comments, each in the reviewer's words, pinned to the words it is about
   by what it quotes, by a "Line N" heading, or where a model points. The
   model returns only a quote per comment, so it cannot reword one.
+- **Accuracy.** A pass can read the piece's notes, sources and reviews
+  beside the draft (never its other drafts), up to a budget; the
+  Accuracy pass checks the draft's facts against them. Wording quoted
+  from a source is the source's, so it is not struck.
 - **Runs are background jobs.** A pass on a long piece takes minutes on
   the sprite, so it runs as a job the app polls, holding the sprite
   awake like a book's generation does.

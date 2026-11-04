@@ -122,3 +122,51 @@ func TestAReviewIsPinnedButNotReworded(t *testing.T) {
 		t.Fatalf("the call numbers the comments and carries the draft:\n%s", c.user)
 	}
 }
+
+// A pass that reads notes checks the draft against them: notes, sources
+// and reviews go with the call, other drafts do not, and a source's own
+// wording quoted in a finding is not struck as the model's.
+func TestAnAccuracyPassReadsTheNotesButNotOtherDrafts(t *testing.T) {
+	draft := "We used Hasicorp's Vault, which ran Raft."
+	c := &workshopChain{reply: map[string]any{"findings": []map[string]any{
+		{"quote": "which ran Raft", "problem": `The research notes say "Vault used Consul as its storage backend".`},
+	}}}
+	set := writing.Settings{Global: "G"}
+	pass := writing.Pass{ID: "accuracy", Name: "Accuracy", Prompt: "Flag errors of fact.", Notes: true}
+	notes := []writing.Note{
+		{Title: "Research", Kind: writing.NoteSource, Text: "Vault used Consul as its storage backend."},
+		{Title: "Beats", Kind: writing.NoteNotes, Text: "* Vault slow"},
+		{Title: "Draft 2", Kind: writing.NoteDraft, Text: "AN OLDER DRAFT"},
+	}
+	got, err := RunPass(c, set, pass, "", draft, notes...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"Research", "Vault used Consul as its storage backend.", "Beats"} {
+		if !strings.Contains(c.user, want) {
+			t.Fatalf("the call lacks %q:\n%s", want, c.user)
+		}
+	}
+	if strings.Contains(c.user, "AN OLDER DRAFT") {
+		t.Fatalf("another draft is not a source:\n%s", c.user)
+	}
+	if len(got.Findings) != 1 || strings.Contains(got.Findings[0].Problem, writing.Struck) {
+		t.Fatalf("a source's words stay: %+v", got.Findings)
+	}
+	// A pass that does not read notes is not sent them.
+	RunPass(c, set, writing.Pass{ID: "sanding", Name: "Sanding", Prompt: "Flag filler."}, "", draft, notes...)
+	if strings.Contains(c.user, "Vault used Consul") {
+		t.Fatalf("sanding was sent the notes:\n%s", c.user)
+	}
+}
+
+// Notes past the budget are cut, and the call says so.
+func TestNotesPastTheBudgetAreCut(t *testing.T) {
+	c := &workshopChain{reply: map[string]any{"findings": []map[string]any{}}}
+	big := strings.Repeat("x", NotesBudget)
+	RunPass(c, writing.Settings{Global: "G"}, writing.Pass{Name: "Accuracy", Prompt: "p", Notes: true}, "", "draft",
+		writing.Note{Title: "A", Kind: writing.NoteSource, Text: big}, writing.Note{Title: "B", Kind: writing.NoteSource, Text: "late"})
+	if len(c.user) > NotesBudget+20000 || !strings.Contains(c.user, "cut") {
+		t.Fatalf("budget: %d bytes", len(c.user))
+	}
+}

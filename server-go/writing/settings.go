@@ -13,6 +13,9 @@ type Pass struct {
 	ID     string `json:"id"`
 	Name   string `json:"name"`
 	Prompt string `json:"prompt"`
+	// Notes: the pass reads the piece's notes, sources and reviews beside
+	// the draft (never its other drafts), to check the draft against them.
+	Notes bool `json:"notes,omitempty"`
 }
 
 // Settings are the writer's: the prompt every pass runs behind, and the
@@ -90,6 +93,7 @@ Note typos briefly, but do not spin them into structural critique. Assume I mean
 // after Joseph Williams' Style, and two from the workshop itself.
 var DefaultPasses = []Pass{
 	{ID: "questions", Name: "Reader's questions", Prompt: `List the questions a careful reader would ask that the piece does not yet answer, or answers too late: "why not X", "why this and not that", "what happens when". Quote the passage where each question arises, or nothing if it is about the piece as a whole. Do not judge whether the piece should answer them; list them.`},
+	{ID: "accuracy", Name: "Accuracy", Notes: true, Prompt: `Check the draft for accuracy only, against the notes and sources given with it. Flag errors, omissions and misstatements of fact: a claim the sources contradict, a claim they do not support, a name or number wrong, and something the sources say that the piece leaves out where it matters. For each, say which note or source and what it says. Leave grammar, typos and style alone. Where the sources are silent, say so rather than guess.`},
 	{ID: "sanding", Name: "Sanding", Prompt: `Flag filler words that add nothing: "actually", "unfortunately", "really", "very", "basically", "just", "quite", "simply" and their kind. Leave a word that changes the meaning, such as "just" meaning "only a moment ago".`},
 	{ID: "real-actors", Name: "Real actors", Prompt: `Flag sentences where whoever actually acts is not the grammatical subject: the doer is hidden in a prepositional phrase, a possessive, or left out. Name the real actor. Leave sentences where the subject is the actor.`},
 	{ID: "nominalizations", Name: "Verbs from nouns", Prompt: `Flag nominalizations that hide a verb: nouns made from verbs or adjectives (-tion, -ment, -ance, -ity, -ness, -al) where the action would read better as a verb. Leave nominalizations that name a stable concept the reader knows, or that refer back to the previous sentence.`},

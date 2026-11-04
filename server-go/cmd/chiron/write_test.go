@@ -35,8 +35,14 @@ func (f *writeFake) serve(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case key == "POST /pieces":
 		enc.Encode(map[string]any{"id": "piece-0000abcd", "title": "petsem", "version": 1})
-	case key == "PUT /pieces/piece-0000abcd", key == "GET /pieces/piece-0000abcd":
-		enc.Encode(map[string]any{"id": "piece-0000abcd", "version": 2})
+	case key == "GET /pieces/piece-0000abcd":
+		enc.Encode(map[string]any{"piece": map[string]any{"id": "piece-0000abcd", "version": 7}})
+	case key == "PUT /pieces/piece-0000abcd":
+		enc.Encode(map[string]any{"id": "piece-0000abcd", "version": 8})
+	case key == "POST /pieces/piece-0000abcd/revisions":
+		enc.Encode(map[string]any{"n": 1, "major": true})
+	case key == "GET /writing/settings":
+		enc.Encode(map[string]any{"passes": []map[string]any{{"id": "accuracy", "name": "Accuracy", "notes": true}, {"id": "sanding", "name": "Sanding"}}})
 	case strings.HasSuffix(key, "/notes"), strings.HasSuffix(key, "/reviews"):
 		enc.Encode(map[string]any{"id": "x"})
 	case key == "POST /documents":
@@ -128,5 +134,29 @@ func TestShelveMakesTheShelfOnlyWhenThereIsNone(t *testing.T) {
 	run(c, "shelve", []string{"doc-1", "-shelf", "petsem"}, nil)
 	if _, made := f.bodies["POST /shelves"]; made || f.bodies["PUT /subjects/doc-1/shelf"]["shelf"] != "s-1" {
 		t.Fatalf("filed on the one there: %v", f.bodies)
+	}
+}
+
+// An older draft goes in as the text at the piece's current version, and
+// is then marked a revision with what it was.
+func TestWriteTextAndRevisionBuildAHistory(t *testing.T) {
+	c, f := writeClient(t)
+	old := file(t, "draft.md", "The first draft.")
+	out, err := run(c, "write", []string{"text", "piece-0000abcd", "-file", old}, nil)
+	if err != nil || !strings.Contains(out, "version 8") {
+		t.Fatalf("text: %q %v", out, err)
+	}
+	if b := f.bodies["PUT /pieces/piece-0000abcd"]; b["text"] != "The first draft." || b["base_version"] != float64(7) {
+		t.Fatalf("put at the current version: %v", b)
+	}
+	if _, err := run(c, "write", []string{"revision", "piece-0000abcd", "-note", "draft.md, 2026-07-28"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if f.bodies["POST /pieces/piece-0000abcd/revisions"]["note"] != "draft.md, 2026-07-28" {
+		t.Fatalf("revision: %v", f.bodies)
+	}
+	out, _ = run(c, "write", []string{"passes"}, nil)
+	if !strings.Contains(out, "accuracy") || !strings.Contains(out, "reads the notes") {
+		t.Fatalf("passes: %q", out)
 	}
 }

@@ -95,6 +95,17 @@ func (s *Store) Notes(id string) []Note {
 	return out
 }
 
+// NotesWithText is every note of a piece with its text, oldest first.
+func (s *Store) NotesWithText(id string) []Note {
+	var out []Note
+	for _, n := range s.Notes(id) {
+		if full, err := s.Note(id, n.ID); err == nil {
+			out = append(out, *full)
+		}
+	}
+	return out
+}
+
 func (s *Store) Note(id, note string) (*Note, error) {
 	if !ValidID(id) || !noteOK.MatchString(note) {
 		return nil, ErrNotFound

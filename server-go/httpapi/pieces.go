@@ -195,19 +195,23 @@ func (s *Server) handlePassStart(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "keep run: %v", err)
 		return
 	}
+	var notes []writing.Note
+	if pass.Notes {
+		notes = store.NotesWithText(p.ID)
+	}
 	started := *run
 	s.passes.Add(1)
 	go func() {
 		defer s.passes.Done()
 		defer devagent.KeepAwake(s.Awake, "pass-"+run.ID, s.RenewEvery)()
-		s.runPass(p, rev.Text, set, *pass, run)
+		s.runPass(p, rev.Text, set, *pass, run, notes)
 	}()
 	writeJSON(w, http.StatusOK, started)
 }
 
-func (s *Server) runPass(p *writing.Piece, text string, set writing.Settings, pass writing.Pass, run *writing.Run) {
+func (s *Server) runPass(p *writing.Piece, text string, set writing.Settings, pass writing.Pass, run *writing.Run, notes []writing.Note) {
 	rec := llm.Record(s.chain)
-	result, err := roles.RunPass(rec, set, pass, p.Prompt, text)
+	result, err := roles.RunPass(rec, set, pass, p.Prompt, text, notes...)
 	if err != nil && driveEnabled() && !s.chain.Status().Connected {
 		// A dev server without a model still runs the whole flow; each
 		// stub finding names itself.

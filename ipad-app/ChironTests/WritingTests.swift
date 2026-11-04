@@ -304,6 +304,18 @@ final class WritingTests: XCTestCase {
 
     // MARK: - Notes and reviews
 
+    /// A pass that reads the notes keeps saying so through an edit of the
+    /// library: the app must not drop what it does not show.
+    func testThePassLibraryKeepsWhetherAPassReadsTheNotes() throws {
+        let json = #"{"global":"g","passes":[{"id":"accuracy","name":"Accuracy","prompt":"p","notes":true},{"id":"sanding","name":"Sanding","prompt":"q"}]}"#
+        var set = try JSONDecoder().decode(WritingSettings.self, from: Data(json.utf8))
+        XCTAssertEqual(set.passes[0].notes, true)
+        set.passes[1].prompt = "edited"
+        let back = try JSONSerialization.jsonObject(with: try JSONEncoder().encode(set)) as! [String: Any]
+        let passes = back["passes"] as! [[String: Any]]
+        XCTAssertEqual(passes[0]["notes"] as? Bool, true)
+    }
+
     func testNotesAreKeptReadAndRemoved() async {
         let w = FakeWriter()
         let s = await session(w)

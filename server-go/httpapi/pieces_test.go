@@ -317,3 +317,21 @@ func TestAReviewWithoutAModelIsPinnedMechanically(t *testing.T) {
 		t.Fatalf("mechanical: %s", w.Body)
 	}
 }
+
+// The accuracy pass is sent the piece's notes with the draft.
+func TestTheAccuracyPassIsSentTheNotes(t *testing.T) {
+	s := newServer(t, "")
+	chain := &cannedChain{payload: map[string]any{"findings": []map[string]any{}}}
+	s.chain = chain
+	p := newPiece(t, s, "petsem")
+	do(t, s, "PUT", "/pieces/"+p.ID, `{"base_version":1,"text":"Vault ran Raft."}`, "")
+	do(t, s, "POST", "/pieces/"+p.ID+"/notes", `{"title":"Research","kind":"source","text":"Vault used Consul for storage."}`, "")
+	w := do(t, s, "POST", "/pieces/"+p.ID+"/runs", `{"pass":"accuracy"}`, "")
+	if w.Code != http.StatusOK {
+		t.Fatalf("start: %d %s", w.Code, w.Body)
+	}
+	s.passes.Wait()
+	if !strings.Contains(chain.user, "Vault used Consul for storage.") {
+		t.Fatalf("the notes were not sent:\n%s", chain.user)
+	}
+}

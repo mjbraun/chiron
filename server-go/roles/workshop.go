@@ -50,31 +50,74 @@ type PassResult struct {
 
 // RunPass runs one pass over draft behind the writer's global prompt.
 // piecePrompt is the piece's own: its audience, what it must land.
-func RunPass(chain llm.Chain, set writing.Settings, pass writing.Pass, piecePrompt, draft string) (PassResult, error) {
+//
+// A pass that reads notes is given the piece's notes, sources and reviews
+// (not its other drafts, which are not evidence), up to NotesBudget.
+func RunPass(chain llm.Chain, set writing.Settings, pass writing.Pass, piecePrompt, draft string, notes ...writing.Note) (PassResult, error) {
 	about := strings.TrimSpace(piecePrompt)
 	if about == "" {
 		about = "(none given)"
+	}
+	sources := ""
+	if pass.Notes {
+		sources = notesBlock(notes)
 	}
 	user := fmt.Sprintf(`THE CURRENT PASS: %s
 %s
 
 ABOUT THIS PIECE, FROM THE WRITER:
 %s
-
+%s
 THE DRAFT:
-%s`, pass.Name, pass.Prompt, about, draft)
+%s`, pass.Name, pass.Prompt, about, sources, draft)
 	var out struct {
 		Findings []writing.RawFinding `json:"findings"`
 	}
 	if err := chain.Structured("editor", set.Global+passFrame, user, passSchema, "pass", &out); err != nil {
 		return PassResult{}, err
 	}
-	prompts := set.Global + "\n" + pass.Prompt + "\n" + piecePrompt
+	// Wording quoted from the prompts or the sources is theirs, not the
+	// model's.
+	prompts := set.Global + "\n" + pass.Prompt + "\n" + piecePrompt + "\n" + sources
 	for i := range out.Findings {
 		out.Findings[i].Problem = writing.StrikeWording(out.Findings[i].Problem, draft, prompts)
 	}
 	found, dropped := writing.Anchor(draft, out.Findings)
 	return PassResult{Findings: found, Dropped: dropped}, nil
+}
+
+// NotesBudget bounds the notes one pass is sent: a book's worth of
+// research would crowd out the draft.
+const NotesBudget = 400_000
+
+func notesBlock(notes []writing.Note) string {
+	var b strings.Builder
+	left := NotesBudget
+	cut := 0
+	for _, n := range notes {
+		if n.Kind == writing.NoteDraft || strings.TrimSpace(n.Text) == "" {
+			continue
+		}
+		if left <= 0 {
+			cut++
+			continue
+		}
+		text := n.Text
+		if len(text) > left {
+			text = text[:left] + "\n[cut here: past the budget for notes]"
+			cut++
+		}
+		left -= len(text)
+		fmt.Fprintf(&b, "\n--- %s (%s) ---\n%s\n", n.Title, n.Kind, text)
+	}
+	if b.Len() == 0 {
+		return ""
+	}
+	head := "\nTHE WRITER'S NOTES AND SOURCES:\n"
+	if cut > 0 {
+		head = fmt.Sprintf("\nTHE WRITER'S NOTES AND SOURCES (%d cut or left out for length):\n", cut)
+	}
+	return head + b.String()
 }
 
 var compareSchema = map[string]any{
