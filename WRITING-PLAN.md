@@ -39,6 +39,13 @@ supplies wording and never praises.
   itself: the questions a reader would ask, and paragraphs that would
   read better elsewhere. The pass prompts are written for Chiron, from
   the doc's descriptions; edit them into your own list.
+- **Notes and reviews.** A piece keeps notes beside the draft: beats,
+  outlines, research, sources, other drafts. A review someone gave (a
+  person in the workshop, or a model asked to check facts) is pasted in
+  whole and kept as a note, and becomes a run like a pass: split into its
+  comments, each in the reviewer's words, pinned to the words it is about
+  by what it quotes, by a "Line N" heading, or where a model points. The
+  model returns only a quote per comment, so it cannot reword one.
 - **Runs are background jobs.** A pass on a long piece takes minutes on
   the sprite, so it runs as a job the app polls, holding the sprite
   awake like a book's generation does.
@@ -66,6 +73,8 @@ flowchart LR
 | `POST /pieces/{id}/runs` | start a pass on the current text |
 | `GET /pieces/{id}/runs/{run}` | the run: running, done (findings) or failed |
 | `PUT /pieces/{id}/runs/{run}/findings/{f}` | dismiss or restore a finding |
+| `GET/POST /pieces/{id}/notes`, `GET/DELETE .../notes/{note}` | notes beside the draft |
+| `POST /pieces/{id}/reviews` | a review, kept as a note and pinned as a run |
 | `POST /writing/compare` | blind comparison of two passages |
 | `GET /writing/settings`, `PUT /writing/settings` | global prompt and pass library |
 
