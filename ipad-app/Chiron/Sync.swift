@@ -602,6 +602,11 @@ extension Sync: WritingService {
         try await send("PUT", "/pieces/\(id)/runs/\(run)/findings/\(finding)", body: try json(["dismissed": dismissed]), timeout: 15)
     }
 
+    /// The editor reconsiders there and then: one model call.
+    func reply(id: String, run: String, finding: String, text: String) async throws -> PieceRun {
+        try await post("/pieces/\(id)/runs/\(run)/findings/\(finding)/replies", body: try json(["text": text]), timeout: 300)
+    }
+
     func addNote(id: String, title: String, kind: String, text: String) async throws -> PieceNote {
         try await post("/pieces/\(id)/notes", body: try json(["title": title, "kind": kind, "text": text]), timeout: 60)
     }

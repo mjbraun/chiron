@@ -59,15 +59,29 @@ struct Finding: Codable, Equatable, Identifiable {
     /// Small mechanical fixes within the quoted words, applied only when
     /// the writer taps Apply.
     var fixes: [Fix]?
+    /// The writer's answers and the editor's replies, oldest first.
+    var thread: [Reply]?
+    /// The editor took it back after the writer's answer.
+    var withdrawn: Bool?
 
     struct Fix: Codable, Equatable {
         let from: String
         let to: String
     }
 
-    init(id: String, quote: String, occurrence: Int, problem: String, dismissed: Bool? = nil, fixes: [Fix]? = nil) {
+    struct Reply: Codable, Equatable {
+        let who: String
+        let text: String
+        var at: String?
+        var verdict: String?
+    }
+
+    var isWithdrawn: Bool { withdrawn ?? false }
+
+    init(id: String, quote: String, occurrence: Int, problem: String, dismissed: Bool? = nil, fixes: [Fix]? = nil,
+         thread: [Reply]? = nil, withdrawn: Bool? = nil) {
         self.id = id; self.quote = quote; self.occurrence = occurrence; self.problem = problem
-        self.dismissed = dismissed; self.fixes = fixes
+        self.dismissed = dismissed; self.fixes = fixes; self.thread = thread; self.withdrawn = withdrawn
     }
 
     var isDismissed: Bool { dismissed ?? false }
@@ -169,6 +183,7 @@ protocol WritingService: AnyObject {
     func startRun(id: String, pass: String) async throws -> PieceRun
     func run(id: String, run: String) async throws -> PieceRun
     func setDismissed(id: String, run: String, finding: String, dismissed: Bool) async throws -> PieceRun
+    func reply(id: String, run: String, finding: String, text: String) async throws -> PieceRun
     func addNote(id: String, title: String, kind: String, text: String) async throws -> PieceNote
     func note(id: String, note: String) async throws -> PieceNote
     func deleteNote(id: String, note: String) async throws

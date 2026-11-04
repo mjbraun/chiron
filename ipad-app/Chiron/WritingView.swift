@@ -216,7 +216,7 @@ struct PieceEditor: UIViewRepresentable {
             let storage = tv.textStorage
             let all = NSRange(location: 0, length: storage.length)
             let found: [(NSRange, Bool)] = MainActor.assumeIsolated {
-                piece.findings.compactMap { f in piece.located(f.id).map { ($0, f.id == piece.selected) } }
+                piece.findings.filter { !$0.isWithdrawn }.compactMap { f in piece.located(f.id).map { ($0, f.id == piece.selected) } }
             }
             storage.beginEditing()
             storage.removeAttribute(.backgroundColor, range: all)
@@ -341,6 +341,7 @@ struct FindingsPanel: View {
 struct FindingRow: View {
     @ObservedObject var piece: PieceSession
     let finding: Finding
+    @State private var answer = ""
 
     private var on: Bool { piece.selected == finding.id }
     private var dealt: Bool { piece.dealtWith(finding.id) }
@@ -357,14 +358,25 @@ struct FindingRow: View {
                         .strikethrough(dealt)
                 }
                 Spacer()
-                if dealt {
+                if finding.isWithdrawn {
+                    Text("withdrawn").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                } else if dealt {
                     Text("rewritten").font(.caption.weight(.semibold)).foregroundStyle(.green)
                 }
             }
             Text(finding.problem)
                 .font(Typography.sans(14, relativeTo: .callout))
-                .foregroundStyle(dealt ? .secondary : .primary)
+                .foregroundStyle(dealt || finding.isWithdrawn ? .secondary : .primary)
                 .textSelection(.enabled)
+            ForEach(Array((finding.thread ?? []).enumerated()), id: \.offset) { _, t in
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(t.who == "writer" ? "You" : "Editor\(t.verdict.map { " · \($0)" } ?? "")")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(t.who == "writer" ? Color.accentColor : .orange)
+                    Text(t.text).font(Typography.sans(13, relativeTo: .caption)).textSelection(.enabled)
+                }
+                .padding(.leading, t.who == "writer" ? 0 : 10)
+            }
             if let fixes = finding.fixes, !fixes.isEmpty, !dealt {
                 HStack(alignment: .firstTextBaseline) {
                     VStack(alignment: .leading, spacing: 2) {
@@ -385,6 +397,28 @@ struct FindingRow: View {
                     .buttonStyle(.bordered).controlSize(.small)
             }
             if on {
+                VStack(alignment: .leading, spacing: 6) {
+                    TextField("Answer this: why it does not apply, or what you meant", text: $answer, axis: .vertical)
+                        .lineLimit(1...5)
+                        .textFieldStyle(.roundedBorder)
+                        .font(.callout)
+                        .accessibilityLabel("Your answer to the finding")
+                    HStack {
+                        Spacer()
+                        if piece.reconsidering == finding.id {
+                            ProgressView().controlSize(.small)
+                            Text("Reconsidering").font(.caption).foregroundStyle(.secondary)
+                        } else {
+                            Button("Ask again") {
+                                let t = answer
+                                Task { if await piece.reply(to: finding.id, t) { answer = "" } }
+                            }
+                            .buttonStyle(.bordered).controlSize(.small)
+                            .disabled(answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || piece.reconsidering != nil)
+                            .accessibilityIdentifier("reply-\(finding.id)")
+                        }
+                    }
+                }
                 HStack {
                     Button("Compare blind") { piece.compareShown = true }
                         .buttonStyle(.bordered).controlSize(.small)

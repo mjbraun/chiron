@@ -33,7 +33,7 @@ func TestAPassSeesItsPromptsAndCannotOfferWording(t *testing.T) {
 		{"quote": "nowhere in the draft", "problem": "invented"},
 	}}}
 	set := writing.Settings{Global: "GLOBAL RULES", Passes: []writing.Pass{{ID: "p", Name: "Sanding", Prompt: "PASS RULES"}}}
-	got, err := RunPass(c, set, set.Passes[0], "PIECE PROMPT: engineers", draft)
+	got, err := RunPass(c, set, set.Passes[0], "PIECE PROMPT: engineers", draft, PassContext{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -138,7 +138,7 @@ func TestAnAccuracyPassReadsTheNotesButNotOtherDrafts(t *testing.T) {
 		{Title: "Beats", Kind: writing.NoteNotes, Text: "* Vault slow"},
 		{Title: "Draft 2", Kind: writing.NoteDraft, Text: "AN OLDER DRAFT"},
 	}
-	got, err := RunPass(c, set, pass, "", draft, notes...)
+	got, err := RunPass(c, set, pass, "", draft, PassContext{Notes: notes})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -154,7 +154,7 @@ func TestAnAccuracyPassReadsTheNotesButNotOtherDrafts(t *testing.T) {
 		t.Fatalf("a source's words stay: %+v", got.Findings)
 	}
 	// A pass that does not read notes is not sent them.
-	RunPass(c, set, writing.Pass{ID: "sanding", Name: "Sanding", Prompt: "Flag filler."}, "", draft, notes...)
+	RunPass(c, set, writing.Pass{ID: "sanding", Name: "Sanding", Prompt: "Flag filler."}, "", draft, PassContext{Notes: notes})
 	if strings.Contains(c.user, "Vault used Consul") {
 		t.Fatalf("sanding was sent the notes:\n%s", c.user)
 	}
@@ -164,8 +164,8 @@ func TestAnAccuracyPassReadsTheNotesButNotOtherDrafts(t *testing.T) {
 func TestNotesPastTheBudgetAreCut(t *testing.T) {
 	c := &workshopChain{reply: map[string]any{"findings": []map[string]any{}}}
 	big := strings.Repeat("x", NotesBudget)
-	RunPass(c, writing.Settings{Global: "G"}, writing.Pass{Name: "Accuracy", Prompt: "p", Notes: true}, "", "draft",
-		writing.Note{Title: "A", Kind: writing.NoteSource, Text: big}, writing.Note{Title: "B", Kind: writing.NoteSource, Text: "late"})
+	RunPass(c, writing.Settings{Global: "G"}, writing.Pass{Name: "Accuracy", Prompt: "p", Notes: true}, "", "draft", PassContext{Notes: []writing.Note{
+		{Title: "A", Kind: writing.NoteSource, Text: big}, {Title: "B", Kind: writing.NoteSource, Text: "late"}}})
 	if len(c.user) > NotesBudget+20000 || !strings.Contains(c.user, "cut") {
 		t.Fatalf("budget: %d bytes", len(c.user))
 	}
@@ -179,7 +179,7 @@ func TestAPassMayOfferASmallFix(t *testing.T) {
 		{"quote": "Hasicorp's Vault", "problem": `"Hasicorp" is misspelt; the name is "HashiCorp".`, "fixes": []map[string]any{{"from": "Hasicorp", "to": "HashiCorp"}}},
 		{"quote": "really slow", "problem": `filler; say "glacial" instead`, "fixes": []map[string]any{{"from": "really slow", "to": "slower than anything we had ever run in production"}}},
 	}}}
-	got, _ := RunPass(c, writing.Settings{Global: "G"}, writing.Pass{Name: "Sanding", Prompt: "p"}, "", draft)
+	got, _ := RunPass(c, writing.Settings{Global: "G"}, writing.Pass{Name: "Sanding", Prompt: "p"}, "", draft, PassContext{})
 	if len(got.Findings[0].Fixes) != 1 || strings.Contains(got.Findings[0].Problem, writing.Struck) {
 		t.Fatalf("the fix and its words stay: %+v", got.Findings[0])
 	}
@@ -206,5 +206,47 @@ func TestAReviewsFixIsTheReviewersOwn(t *testing.T) {
 	}
 	if len(got) != 1 || len(got[0].Fixes) != 2 {
 		t.Fatalf("the reviewer's two fixes, not the model's third: %+v", got)
+	}
+}
+
+// The writer answers a finding and the editor reconsiders it: with the
+// pass, the piece's prompt, the draft, the finding and the whole thread,
+// and the notes when the pass reads them. Its reply carries no wording.
+func TestAFindingIsReconsideredInLightOfTheWritersAnswer(t *testing.T) {
+	c := &workshopChain{reply: map[string]any{"verdict": "withdrawn", "response": `Fair: the post says "the gist", so say "close enough" instead.`}}
+	f := writing.Finding{Quote: "not from a halted system", Problem: "isn't fully true of Fly",
+		Thread: []writing.Reply{{Who: writing.ReplyWriter, Text: "The gist is what we're capturing."}}}
+	pass := writing.Pass{Name: "Accuracy review", Prompt: "A review.", Notes: true}
+	got, err := Reconsider(c, writing.Settings{Global: "GLOBAL"}, pass, "For engineers.", "Attackers can't pull creds not from a halted system.", f,
+		PassContext{Notes: []writing.Note{{Title: "Research", Kind: writing.NoteSource, Text: "flyd caches plaintext"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Verdict != writing.VerdictWithdrawn || got.Who != writing.ReplyEditor {
+		t.Fatalf("reply: %+v", got)
+	}
+	if !strings.Contains(got.Text, writing.Struck) || strings.Contains(got.Text, "close enough") {
+		t.Fatalf("offered wording is struck: %s", got.Text)
+	}
+	for _, want := range []string{"GLOBAL"} {
+		if !strings.Contains(c.system, want) {
+			t.Fatalf("system lacks %q", want)
+		}
+	}
+	for _, want := range []string{"isn't fully true of Fly", "The gist is what we're capturing.", "For engineers.", "flyd caches plaintext", "Accuracy review"} {
+		if !strings.Contains(c.user, want) {
+			t.Fatalf("the call lacks %q:\n%s", want, c.user)
+		}
+	}
+}
+
+// A pass is told what the writer has already ruled, so it does not raise
+// it again.
+func TestAPassIsToldTheWritersRulings(t *testing.T) {
+	c := &workshopChain{reply: map[string]any{"findings": []map[string]any{}}}
+	RunPass(c, writing.Settings{Global: "G"}, writing.Pass{Name: "Accuracy", Prompt: "p"}, "", "draft", PassContext{
+		Rulings: []writing.Ruling{{Pass: "Accuracy review", Quote: "not from a halted system", Problem: "not true of Fly", Said: "The gist is what we're capturing.", Verdict: "withdrawn"}}})
+	if !strings.Contains(c.user, "The gist is what we're capturing.") || !strings.Contains(c.user, "not from a halted system") {
+		t.Fatalf("the rulings were not sent:\n%s", c.user)
 	}
 }

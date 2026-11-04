@@ -66,23 +66,31 @@ type PassResult struct {
 //
 // A pass that reads notes is given the piece's notes, sources and reviews
 // (not its other drafts, which are not evidence), up to NotesBudget.
-func RunPass(chain llm.Chain, set writing.Settings, pass writing.Pass, piecePrompt, draft string, notes ...writing.Note) (PassResult, error) {
+// PassContext is what a call knows beyond the draft: the piece's notes
+// (sent only to a pass that reads them) and the writer's rulings on
+// earlier findings.
+type PassContext struct {
+	Notes   []writing.Note
+	Rulings []writing.Ruling
+}
+
+func RunPass(chain llm.Chain, set writing.Settings, pass writing.Pass, piecePrompt, draft string, ctx PassContext) (PassResult, error) {
 	about := strings.TrimSpace(piecePrompt)
 	if about == "" {
 		about = "(none given)"
 	}
 	sources := ""
 	if pass.Notes {
-		sources = notesBlock(notes)
+		sources = notesBlock(ctx.Notes)
 	}
 	user := fmt.Sprintf(`THE CURRENT PASS: %s
 %s
 
 ABOUT THIS PIECE, FROM THE WRITER:
 %s
-%s
+%s%s
 THE DRAFT:
-%s`, pass.Name, pass.Prompt, about, sources, draft)
+%s`, pass.Name, pass.Prompt, about, sources, rulingsBlock(ctx.Rulings), draft)
 	var out struct {
 		Findings []writing.RawFinding `json:"findings"`
 	}
@@ -104,6 +112,89 @@ THE DRAFT:
 	}
 	found, dropped := writing.Anchor(draft, out.Findings)
 	return PassResult{Findings: found, Dropped: dropped}, nil
+}
+
+// rulingsBlock tells a call what the writer has already said about
+// earlier findings, so the same point is not raised again.
+func rulingsBlock(rulings []writing.Ruling) string {
+	if len(rulings) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString("\nTHE WRITER HAS ALREADY ANSWERED THESE POINTS. Do not raise them, or anything they settle, again:\n")
+	for _, r := range rulings {
+		fmt.Fprintf(&b, "- On %q (%s): %s\n  The writer said: %s\n  Outcome: %s\n", r.Quote, r.Pass, clip(r.Problem, 600), clip(r.Said, 600), r.Verdict)
+	}
+	return b.String()
+}
+
+var reconsiderSchema = map[string]any{
+	"type": "object",
+	"properties": map[string]any{
+		"verdict": map[string]any{"type": "string", "enum": []string{"stands", "withdrawn", "narrowed"},
+			"description": "withdrawn when the writer's answer settles it; narrowed when only part of it still matters; stands otherwise"},
+		"response": map[string]any{"type": "string",
+			"description": "to the writer, in two or three sentences: why; if narrowed, what still matters. No wording for the draft"},
+	},
+	"required": []string{"verdict", "response"},
+}
+
+const reconsiderFrame = `
+
+The writer has answered one of your findings. Reconsider it in light of what they said. They know their audience and what the piece is for: when their answer settles the point (it is deliberate, out of scope for this piece, or the general claim is what matters), withdraw it. When it still matters, say so plainly and briefly, and why. When only part of it still matters, narrow it to that part. No praise, and no wording for the draft.`
+
+// Reconsider asks the editor to look again at a finding the writer has
+// answered: the whole thread, the pass it came from, and the notes when
+// that pass reads them. The reply carries a verdict.
+func Reconsider(chain llm.Chain, set writing.Settings, pass writing.Pass, piecePrompt, draft string, f writing.Finding, ctx PassContext) (writing.Reply, error) {
+	about := strings.TrimSpace(piecePrompt)
+	if about == "" {
+		about = "(none given)"
+	}
+	sources := ""
+	if pass.Notes {
+		sources = notesBlock(ctx.Notes)
+	}
+	var thread strings.Builder
+	for _, t := range f.Thread {
+		who := "The writer"
+		if t.Who == writing.ReplyEditor {
+			who = "You"
+		}
+		fmt.Fprintf(&thread, "%s: %s\n", who, t.Text)
+	}
+	quote := f.Quote
+	if quote == "" {
+		quote = "(the piece as a whole)"
+	}
+	user := fmt.Sprintf(`THE PASS THE FINDING CAME FROM: %s
+%s
+
+ABOUT THIS PIECE, FROM THE WRITER:
+%s
+%s
+THE FINDING
+On: %s
+%s
+
+THE EXCHANGE SINCE (oldest first):
+%s
+THE DRAFT AS IT STANDS:
+%s`, pass.Name, pass.Prompt, about, sources, quote, f.Problem, thread.String(), draft)
+	var out struct {
+		Verdict  string `json:"verdict"`
+		Response string `json:"response"`
+	}
+	if err := chain.Structured("editor", set.Global+reconsiderFrame, user, reconsiderSchema, "reconsider", &out); err != nil {
+		return writing.Reply{}, err
+	}
+	switch out.Verdict {
+	case writing.VerdictWithdrawn, writing.VerdictNarrowed:
+	default:
+		out.Verdict = writing.VerdictStands
+	}
+	text := writing.StrikeWording(strings.TrimSpace(out.Response), draft, set.Global+"\n"+pass.Prompt+"\n"+piecePrompt+"\n"+sources+"\n"+f.Problem+"\n"+thread.String())
+	return writing.Reply{Who: writing.ReplyEditor, Text: text, Verdict: out.Verdict}, nil
 }
 
 // NotesBudget bounds the notes one pass is sent: a book's worth of

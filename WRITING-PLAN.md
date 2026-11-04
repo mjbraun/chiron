@@ -29,6 +29,11 @@ supplies wording and never praises.
   the finding's own words and adds at most two; anything larger is
   rephrasing, refused on the server. A review's fix must be the
   reviewer's own words.
+- **Answering a finding.** The writer can answer any finding (it is
+  deliberate, out of scope, the gist is what matters). The editor
+  reconsiders it there and then, with the thread, and says it stands,
+  is withdrawn or narrowed. Every later pass on the piece is told what
+  the writer said, so the same point is not raised again.
 - **Rule 2 likewise.** No field for strengths; the global prompt forbids
   encouragement.
 - **Revisions.** Every pass run keeps the text it read, so findings
@@ -83,6 +88,8 @@ flowchart LR
 | `POST /pieces/{id}/runs` | start a pass on the current text |
 | `GET /pieces/{id}/runs/{run}` | the run: running, done (findings) or failed |
 | `PUT /pieces/{id}/runs/{run}/findings/{f}` | dismiss or restore a finding |
+| `POST /pieces/{id}/runs/{run}/findings/{f}/replies` | the writer's answer; the editor reconsiders |
+| `DELETE /pieces/{id}/runs/{run}` | forget a run |
 | `GET/POST /pieces/{id}/notes`, `GET/DELETE .../notes/{note}` | notes beside the draft |
 | `POST /pieces/{id}/reviews` | a review, kept as a note and pinned as a run |
 | `POST /writing/compare` | blind comparison of two passages |

@@ -71,3 +71,11 @@ func TestAReviewsFixMayKeepTheDraftsPossessive(t *testing.T) {
 		t.Fatalf("the reviewer's word with the draft's 's: %+v", got)
 	}
 }
+
+// Words a fix leaves as they were need not be the reviewer's.
+func TestAReviewsFixMayKeepTheDraftsOtherWords(t *testing.T) {
+	got := CheckFixes("and Hasicorp's Vault", []Fix{{From: "Hasicorp's Vault", To: "HashiCorp's Vault"}}, `"Hasicorp" should be HashiCorp.`)
+	if len(got) != 1 {
+		t.Fatalf("Vault is the draft's own word: %+v", got)
+	}
+}

@@ -90,6 +90,38 @@ type Finding struct {
 	// Fixes the writer can apply with a tap: small, mechanical, within
 	// the quoted words.
 	Fixes []Fix `json:"fixes,omitempty"`
+	// Thread is the writer's answers to the finding and the editor's
+	// replies, oldest first; Withdrawn when the editor took it back.
+	Thread    []Reply `json:"thread,omitempty"`
+	Withdrawn bool    `json:"withdrawn,omitempty"`
+}
+
+const (
+	ReplyWriter = "writer"
+	ReplyEditor = "editor"
+
+	VerdictStands    = "stands"
+	VerdictWithdrawn = "withdrawn"
+	VerdictNarrowed  = "narrowed"
+)
+
+// A Reply is one turn of a finding's thread. The editor's carries its
+// verdict on the finding.
+type Reply struct {
+	Who     string `json:"who"`
+	Text    string `json:"text"`
+	At      string `json:"at"`
+	Verdict string `json:"verdict,omitempty"`
+}
+
+// A Ruling is what the writer said about a finding, and what came of it:
+// passes after are told, so they do not raise it again.
+type Ruling struct {
+	Pass    string `json:"pass"`
+	Quote   string `json:"quote"`
+	Problem string `json:"problem"`
+	Said    string `json:"said"`
+	Verdict string `json:"verdict"`
 }
 
 var (
@@ -366,4 +398,53 @@ func (s *Store) DeleteRun(id, run string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return removeFile(s.runPath(id, run))
+}
+
+// AddReplies adds turns to a finding's thread. An editor's withdrawal
+// marks the finding withdrawn; a later verdict that it stands undoes that.
+func (s *Store) AddReplies(id, run, finding string, replies ...Reply) (*Run, error) {
+	r, err := s.Run(id, run)
+	if err != nil {
+		return nil, err
+	}
+	for i := range r.Findings {
+		f := &r.Findings[i]
+		if f.ID != finding {
+			continue
+		}
+		for _, rep := range replies {
+			if rep.At == "" {
+				rep.At = now()
+			}
+			f.Thread = append(f.Thread, rep)
+			if rep.Who == ReplyEditor && rep.Verdict != "" {
+				f.Withdrawn = rep.Verdict == VerdictWithdrawn
+			}
+		}
+		return r, s.SaveRun(id, r)
+	}
+	return nil, fmt.Errorf("no finding %q in %s", finding, run)
+}
+
+// Rulings are the findings, across a piece's runs, that the writer has
+// answered: what they said last, and the editor's last verdict.
+func (s *Store) Rulings(id string) []Ruling {
+	var out []Ruling
+	for _, r := range s.Runs(id) {
+		for _, f := range r.Findings {
+			ru := Ruling{Pass: r.PassName, Quote: f.Quote, Problem: f.Problem, Verdict: VerdictStands}
+			for _, t := range f.Thread {
+				switch {
+				case t.Who == ReplyWriter:
+					ru.Said = t.Text
+				case t.Verdict != "":
+					ru.Verdict = t.Verdict
+				}
+			}
+			if ru.Said != "" {
+				out = append(out, ru)
+			}
+		}
+	}
+	return out
 }

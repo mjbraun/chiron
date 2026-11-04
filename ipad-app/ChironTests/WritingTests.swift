@@ -102,6 +102,20 @@ final class FakeWriter: WritingService {
         runs[r.id] = r
         return r
     }
+    var replies: [(String, String)] = []
+    func reply(id: String, run: String, finding: String, text: String) async throws -> PieceRun {
+        replies.append((finding, text))
+        var r = runs[run]!
+        r.findings = r.findings.map { f in
+            guard f.id == finding else { return f }
+            var f = f
+            f.thread = (f.thread ?? []) + [.init(who: "writer", text: text), .init(who: "editor", text: "Fair.", verdict: "withdrawn")]
+            f.withdrawn = true
+            return f
+        }
+        runs[run] = r
+        return r
+    }
     func compare(piece: String, a: String, b: String) async throws -> CompareVerdict {
         compared.append((a, b))
         return CompareVerdict(better: "b", why: "the actor is the subject")
@@ -300,6 +314,25 @@ final class WritingTests: XCTestCase {
         await s.markRevision(note: "after the workshop")
         XCTAssertEqual(w.revisions.first?.text, "After the workshop.")
         XCTAssertEqual(s.revisions.first?.note, "after the workshop")
+    }
+
+    // MARK: - Answering a finding
+
+    func testAnAnswerIsSentAndTheEditorsReplyShown() async {
+        let w = FakeWriter()
+        w.findings = { _ in [Finding(id: "f1", quote: "halted", occurrence: 0, problem: "not true of Fly")] }
+        let s = await session(w)
+        s.edit("Not from a halted system.")
+        await s.runPass("accuracy")
+        let ok = await s.reply(to: "f1", "The gist is what we're capturing.")
+        XCTAssertTrue(ok)
+        XCTAssertEqual(w.replies.first?.1, "The gist is what we're capturing.")
+        let f = s.findings.first { $0.id == "f1" }
+        XCTAssertEqual(f?.thread?.count, 2)
+        XCTAssertEqual(f?.isWithdrawn, true)
+        XCTAssertNil(s.reconsidering)
+        let empty = await s.reply(to: "f1", "   ")
+        XCTAssertFalse(empty, "an empty answer is not sent")
     }
 
     // MARK: - Fixes

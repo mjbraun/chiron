@@ -349,3 +349,56 @@ func TestARunIsDeleted(t *testing.T) {
 		t.Fatalf("gone: %d", w.Code)
 	}
 }
+
+// The writer answers a finding; the editor reconsiders it there and then,
+// and the next pass is told what the writer said.
+func TestTheWriterAnswersAFindingAndItIsReconsidered(t *testing.T) {
+	s := newServer(t, "")
+	s.chain = &cannedChain{payload: map[string]any{"findings": []map[string]any{{"quote": "halted", "problem": "not true of Fly"}}}}
+	p := newPiece(t, s, "petsem")
+	do(t, s, "PUT", "/pieces/"+p.ID, `{"base_version":1,"text":"Not from a halted system."}`, "")
+	run := decode[writing.Run](t, do(t, s, "POST", "/pieces/"+p.ID+"/runs", `{"pass":"accuracy"}`, "").Body.Bytes())
+	s.passes.Wait()
+
+	chain := &cannedChain{payload: map[string]any{"verdict": "withdrawn", "response": "The general claim holds."}}
+	s.chain = chain
+	w := do(t, s, "POST", "/pieces/"+p.ID+"/runs/"+run.ID+"/findings/f1/replies", `{"text":"The gist is what we're capturing."}`, "")
+	if w.Code != http.StatusOK {
+		t.Fatalf("reply: %d %s", w.Code, w.Body)
+	}
+	got := decode[writing.Run](t, w.Body.Bytes()).Findings[0]
+	if len(got.Thread) != 2 || got.Thread[1].Verdict != "withdrawn" || !got.Withdrawn {
+		t.Fatalf("thread: %+v", got)
+	}
+	if !strings.Contains(chain.user, "The gist is what we're capturing.") || !strings.Contains(chain.user, "not true of Fly") {
+		t.Fatalf("the reconsidering call: %s", chain.user)
+	}
+
+	next := &cannedChain{payload: map[string]any{"findings": []map[string]any{}}}
+	s.chain = next
+	do(t, s, "POST", "/pieces/"+p.ID+"/runs", `{"pass":"accuracy"}`, "")
+	s.passes.Wait()
+	if !strings.Contains(next.user, "The gist is what we're capturing.") {
+		t.Fatalf("the next pass is told the ruling: %s", next.user)
+	}
+	if w := do(t, s, "POST", "/pieces/"+p.ID+"/runs/"+run.ID+"/findings/f1/replies", `{"text":"  "}`, ""); w.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("an empty reply: %d", w.Code)
+	}
+}
+
+// Without a model the answer is kept, and the editor's reply says it is
+// a stub.
+func TestAnAnswerWithoutAModelIsKept(t *testing.T) {
+	t.Setenv("CHIRON_DRIVE", "1")
+	s := newServer(t, "")
+	s.chain = &capturingFail{}
+	p := newPiece(t, s, "x")
+	do(t, s, "PUT", "/pieces/"+p.ID, `{"base_version":1,"text":"It is very fast."}`, "")
+	run := decode[writing.Run](t, do(t, s, "POST", "/pieces/"+p.ID+"/runs", `{"pass":"sanding"}`, "").Body.Bytes())
+	s.passes.Wait()
+	w := do(t, s, "POST", "/pieces/"+p.ID+"/runs/"+run.ID+"/findings/f1/replies", `{"text":"It is emphatic on purpose."}`, "")
+	got := decode[writing.Run](t, w.Body.Bytes()).Findings[0]
+	if w.Code != http.StatusOK || len(got.Thread) != 2 || !strings.Contains(got.Thread[1].Text, "[stub]") {
+		t.Fatalf("stub: %d %s", w.Code, w.Body)
+	}
+}

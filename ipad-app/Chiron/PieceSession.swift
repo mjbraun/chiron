@@ -369,6 +369,30 @@ final class PieceSession: ObservableObject, Identifiable {
         }
     }
 
+    // MARK: - Answering a finding
+
+    /// The finding the editor is reconsidering now.
+    @Published private(set) var reconsidering: String?
+
+    /// The writer's answer to a finding; the editor reconsiders it and
+    /// says whether it stands, is withdrawn or narrowed. Later passes are
+    /// told what the writer said.
+    func reply(to finding: String, _ text: String) async -> Bool {
+        guard let r = run, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+        await flush()
+        reconsidering = finding
+        defer { reconsidering = nil }
+        do {
+            replace(try await service.reply(id: id, run: r.id, finding: finding, text: text))
+            error = nil
+            return true
+        } catch {
+            self.error = "The editor could not reconsider it: \(error.localizedDescription). Your answer was kept."
+            if let fresh = try? await service.run(id: id, run: r.id) { replace(fresh) }
+            return false
+        }
+    }
+
     // MARK: - Fixes
 
     /// The text before and after the last fix applied, for its undo.

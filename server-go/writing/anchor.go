@@ -40,7 +40,7 @@ func CheckFixes(quote string, fixes []Fix, source string) []Fix {
 		case strings.ContainsAny(f.To, "\n\r"):
 		case len(strings.Fields(f.From)) > MaxFixWords || len(strings.Fields(f.To)) > MaxFixWords,
 			len(strings.Fields(f.To)) > len(strings.Fields(f.From))+2:
-		case source != "" && !inSource(f.To, source):
+		case source != "" && !inSource(f.To, source+" "+f.From):
 		default:
 			ok = append(ok, f)
 		}
@@ -60,8 +60,9 @@ func CheckFixes(quote string, fixes []Fix, source string) []Fix {
 	return out
 }
 
-// inSource: every word of a fix is the source's, give or take the
-// possessive and the punctuation the draft puts around it.
+// inSource: every word of a fix is the source's (or one of the words it
+// replaces), give or take the possessive and the punctuation the draft
+// puts around it.
 func inSource(to, source string) bool {
 	src := strings.ToLower(source)
 	for _, w := range strings.Fields(to) {

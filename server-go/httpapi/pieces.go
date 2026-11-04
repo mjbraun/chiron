@@ -195,23 +195,23 @@ func (s *Server) handlePassStart(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "keep run: %v", err)
 		return
 	}
-	var notes []writing.Note
+	ctx := roles.PassContext{Rulings: store.Rulings(p.ID)}
 	if pass.Notes {
-		notes = store.NotesWithText(p.ID)
+		ctx.Notes = store.NotesWithText(p.ID)
 	}
 	started := *run
 	s.passes.Add(1)
 	go func() {
 		defer s.passes.Done()
 		defer devagent.KeepAwake(s.Awake, "pass-"+run.ID, s.RenewEvery)()
-		s.runPass(p, rev.Text, set, *pass, run, notes)
+		s.runPass(p, rev.Text, set, *pass, run, ctx)
 	}()
 	writeJSON(w, http.StatusOK, started)
 }
 
-func (s *Server) runPass(p *writing.Piece, text string, set writing.Settings, pass writing.Pass, run *writing.Run, notes []writing.Note) {
+func (s *Server) runPass(p *writing.Piece, text string, set writing.Settings, pass writing.Pass, run *writing.Run, ctx roles.PassContext) {
 	rec := llm.Record(s.chain)
-	result, err := roles.RunPass(rec, set, pass, p.Prompt, text, notes...)
+	result, err := roles.RunPass(rec, set, pass, p.Prompt, text, ctx)
 	if err != nil && driveEnabled() && !s.chain.Status().Connected {
 		// A dev server without a model still runs the whole flow; each
 		// stub finding names itself.
@@ -247,6 +247,69 @@ func (s *Server) handlePassDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"deleted": r.PathValue("run")})
+}
+
+// handleFindingReply takes the writer's answer to a finding and has the
+// editor reconsider it there and then: one call, answered in the request.
+// The answer is kept whatever the editor says, and later passes are told
+// it.
+func (s *Server) handleFindingReply(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.piece(w, r)
+	if !ok {
+		return
+	}
+	var req struct {
+		Text string `json:"text"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "malformed request: %v", err)
+		return
+	}
+	req.Text = strings.TrimSpace(req.Text)
+	if req.Text == "" {
+		writeError(w, http.StatusUnprocessableEntity, "an answer needs words")
+		return
+	}
+	store := s.pieceStore()
+	runID, fid := r.PathValue("run"), r.PathValue("finding")
+	run, err := store.AddReplies(p.ID, runID, fid, writing.Reply{Who: writing.ReplyWriter, Text: req.Text})
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusNotFound)
+		return
+	}
+	var f writing.Finding
+	for _, x := range run.Findings {
+		if x.ID == fid {
+			f = x
+		}
+	}
+	set := writing.LoadSettings(s.writingSettingsDir())
+	pass := writing.Pass{Name: run.PassName}
+	if run.Source == "review" {
+		pass.Prompt, pass.Notes = "A review someone gave of the draft; the finding is one of its comments.", true
+	} else if lib := set.Pass(run.Pass); lib != nil {
+		pass = *lib
+	}
+	var ctx roles.PassContext
+	if pass.Notes {
+		ctx.Notes = store.NotesWithText(p.ID)
+	}
+	defer devagent.KeepAwake(s.Awake, "reply-"+run.ID, s.RenewEvery)()
+	reply, err := roles.Reconsider(s.chain, set, pass, p.Prompt, p.Text, f, ctx)
+	if err != nil && driveEnabled() && !s.chain.Status().Connected {
+		reply, err = writing.Reply{Who: writing.ReplyEditor, Text: "[stub] no model to reconsider with.", Verdict: writing.VerdictStands}, nil
+	}
+	if err != nil {
+		// The writer's answer is kept; the editor can be asked again.
+		writeError(w, http.StatusBadGateway, "the finding could not be reconsidered: %v", err)
+		return
+	}
+	run, err = store.AddReplies(p.ID, runID, fid, reply)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "keep reply: %v", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, run)
 }
 
 func (s *Server) handleFindingPut(w http.ResponseWriter, r *http.Request) {
