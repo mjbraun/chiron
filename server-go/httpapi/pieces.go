@@ -241,6 +241,14 @@ func (s *Server) handlePassGet(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, run)
 }
 
+func (s *Server) handlePassDelete(w http.ResponseWriter, r *http.Request) {
+	if err := s.pieceStore().DeleteRun(r.PathValue("id"), r.PathValue("run")); err != nil {
+		http.Error(w, "unknown run", http.StatusNotFound)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"deleted": r.PathValue("run")})
+}
+
 func (s *Server) handleFindingPut(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Dismissed bool `json:"dismissed"`

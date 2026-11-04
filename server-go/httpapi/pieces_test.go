@@ -335,3 +335,17 @@ func TestTheAccuracyPassIsSentTheNotes(t *testing.T) {
 		t.Fatalf("the notes were not sent:\n%s", chain.user)
 	}
 }
+
+func TestARunIsDeleted(t *testing.T) {
+	s := newServer(t, "")
+	s.chain = &capturingFail{}
+	p := newPiece(t, s, "x")
+	run := decode[writing.Run](t, do(t, s, "POST", "/pieces/"+p.ID+"/runs", `{"pass":"hedges"}`, "").Body.Bytes())
+	s.passes.Wait()
+	if w := do(t, s, "DELETE", "/pieces/"+p.ID+"/runs/"+run.ID, "", ""); w.Code != http.StatusOK {
+		t.Fatalf("delete: %d %s", w.Code, w.Body)
+	}
+	if w := do(t, s, "GET", "/pieces/"+p.ID+"/runs/"+run.ID, "", ""); w.Code != http.StatusNotFound {
+		t.Fatalf("gone: %d", w.Code)
+	}
+}

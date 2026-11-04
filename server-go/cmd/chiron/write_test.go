@@ -41,6 +41,8 @@ func (f *writeFake) serve(w http.ResponseWriter, r *http.Request) {
 		enc.Encode(map[string]any{"id": "piece-0000abcd", "version": 8})
 	case key == "POST /pieces/piece-0000abcd/revisions":
 		enc.Encode(map[string]any{"n": 1, "major": true})
+	case key == "DELETE /pieces/piece-0000abcd/runs/run-1":
+		enc.Encode(map[string]any{"deleted": "run-1"})
 	case key == "DELETE /pieces/piece-0000abcd/notes/note-1":
 		enc.Encode(map[string]any{"deleted": "note-1"})
 	case key == "GET /writing/settings":
@@ -169,6 +171,16 @@ func TestWriteUnnoteRemovesTheNote(t *testing.T) {
 		t.Fatal(err)
 	}
 	if f.seen[len(f.seen)-1] != "DELETE /pieces/piece-0000abcd/notes/note-1" {
+		t.Fatalf("seen: %v", f.seen)
+	}
+}
+
+func TestWriteUnrunForgetsTheRun(t *testing.T) {
+	c, f := writeClient(t)
+	if _, err := run(c, "write", []string{"unrun", "piece-0000abcd", "run-1"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if f.seen[len(f.seen)-1] != "DELETE /pieces/piece-0000abcd/runs/run-1" {
 		t.Fatalf("seen: %v", f.seen)
 	}
 }

@@ -22,6 +22,7 @@ const writeUsage = `  chiron write new -title T [-file F] [-prompt P]
                                        keep a note beside the draft; K is notes,
                                        source, draft or review
   chiron write unnote ID NOTE          take a note away from the piece
+  chiron write unrun ID RUN            forget a pass's or a review's run
   chiron write review ID -name N -file F
                                        a review someone gave, pinned to the draft
   chiron write text ID -file F         replace the draft with the file's text
@@ -48,6 +49,14 @@ func (c *client) write(args []string) (string, error) {
 			return "", fmt.Errorf("%w: write unnote needs a piece id and a note id", errUsage)
 		}
 		if err := c.call("DELETE", "/pieces/"+args[1]+"/notes/"+args[2], nil, nil); err != nil {
+			return "", err
+		}
+		return fmt.Sprintf("%s no longer has %s\n", args[1], args[2]), nil
+	case "unrun":
+		if len(args) < 3 {
+			return "", fmt.Errorf("%w: write unrun needs a piece id and a run id", errUsage)
+		}
+		if err := c.call("DELETE", "/pieces/"+args[1]+"/runs/"+args[2], nil, nil); err != nil {
 			return "", err
 		}
 		return fmt.Sprintf("%s no longer has %s\n", args[1], args[2]), nil

@@ -356,3 +356,14 @@ func (s *Store) SetDismissed(id, run, finding string, dismissed bool) (*Run, err
 }
 
 func removeFile(path string) error { return os.Remove(path) }
+
+// DeleteRun forgets a run. A run still going is saved again when it
+// finishes, so it is a finished run that is deleted.
+func (s *Store) DeleteRun(id, run string) error {
+	if _, err := s.Run(id, run); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return removeFile(s.runPath(id, run))
+}

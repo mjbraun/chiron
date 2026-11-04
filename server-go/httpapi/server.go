@@ -471,6 +471,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /pieces/{id}/revisions/{n}", s.handlePieceRevision)
 	mux.HandleFunc("POST /pieces/{id}/runs", s.handlePassStart)
 	mux.HandleFunc("GET /pieces/{id}/runs/{run}", s.handlePassGet)
+	mux.HandleFunc("DELETE /pieces/{id}/runs/{run}", s.handlePassDelete)
 	mux.HandleFunc("PUT /pieces/{id}/runs/{run}/findings/{finding}", s.handleFindingPut)
 	mux.HandleFunc("GET /pieces/{id}/notes", s.handleNotes)
 	mux.HandleFunc("POST /pieces/{id}/notes", s.handleNoteAdd)

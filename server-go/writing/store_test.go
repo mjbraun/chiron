@@ -110,3 +110,16 @@ func TestIDsAreChecked(t *testing.T) {
 		}
 	}
 }
+
+func TestARunCanBeDeleted(t *testing.T) {
+	st := &Store{Dir: t.TempDir()}
+	p, _ := st.Create("x")
+	r := &Run{Pass: "review", Status: RunDone, StartedAt: "2026-11-04T10:00:00Z"}
+	st.SaveRun(p.ID, r)
+	if err := st.DeleteRun(p.ID, r.ID); err != nil || len(st.Runs(p.ID)) != 0 {
+		t.Fatalf("delete: %v", err)
+	}
+	if err := st.DeleteRun(p.ID, "run-../../piece"); err == nil {
+		t.Fatal("ids are checked")
+	}
+}

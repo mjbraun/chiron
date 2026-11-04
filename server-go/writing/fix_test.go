@@ -44,3 +44,30 @@ func TestAnchorKeepsAFindingsFixes(t *testing.T) {
 		t.Fatalf("anchored: %+v", got)
 	}
 }
+
+// Two fixes for the same words with different outcomes contradict each
+// other, and neither is kept. Repeated words in the quote take one fix
+// each, in order.
+func TestContradictoryFixesAreDropped(t *testing.T) {
+	got := CheckFixes("like Cyberark, Thycotic Server, and", []Fix{
+		{From: "Thycotic Server", To: "Thycotic Secret Server"},
+		{From: "Thycotic Server", To: "Delinea Secret Server"},
+		{From: "Cyberark", To: "CyberArk"},
+	}, "")
+	if len(got) != 1 || got[0].To != "CyberArk" {
+		t.Fatalf("fixes: %+v", got)
+	}
+	blanks := CheckFixes("first [TKTK] then [TKTK]", []Fix{{From: "[TKTK]", To: "Consul"}, {From: "[TKTK]", To: "Nomad"}}, "")
+	if len(blanks) != 2 {
+		t.Fatalf("one fix per blank: %+v", blanks)
+	}
+}
+
+// A review's fix may carry the draft's possessive or punctuation on the
+// reviewer's word.
+func TestAReviewsFixMayKeepTheDraftsPossessive(t *testing.T) {
+	got := CheckFixes("and Hasicorp's Vault", []Fix{{From: "Hasicorp's", To: "HashiCorp's"}}, `"Hasicorp" should be HashiCorp.`)
+	if len(got) != 1 {
+		t.Fatalf("the reviewer's word with the draft's 's: %+v", got)
+	}
+}

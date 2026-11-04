@@ -33,19 +33,45 @@ const MaxFixWords = 5
 // words the quote holds. When source is given (a review's comment), a fix
 // must use the source's own words.
 func CheckFixes(quote string, fixes []Fix, source string) []Fix {
-	var out []Fix
+	var ok []Fix
 	for _, f := range fixes {
 		switch {
 		case f.From == "" || f.From == f.To || !strings.Contains(quote, f.From):
 		case strings.ContainsAny(f.To, "\n\r"):
 		case len(strings.Fields(f.From)) > MaxFixWords || len(strings.Fields(f.To)) > MaxFixWords,
 			len(strings.Fields(f.To)) > len(strings.Fields(f.From))+2:
-		case source != "" && f.To != "" && !strings.Contains(strings.ToLower(source), strings.ToLower(f.To)):
+		case source != "" && !inSource(f.To, source):
 		default:
+			ok = append(ok, f)
+		}
+	}
+	// Each fix takes the next occurrence of its words; more fixes than
+	// occurrences means two of them disagree about the same words.
+	n := map[string]int{}
+	for _, f := range ok {
+		n[f.From]++
+	}
+	var out []Fix
+	for _, f := range ok {
+		if n[f.From] <= strings.Count(quote, f.From) {
 			out = append(out, f)
 		}
 	}
 	return out
+}
+
+// inSource: every word of a fix is the source's, give or take the
+// possessive and the punctuation the draft puts around it.
+func inSource(to, source string) bool {
+	src := strings.ToLower(source)
+	for _, w := range strings.Fields(to) {
+		w = strings.ToLower(strings.Trim(w, ".,;:!?()\"'“”‘’"))
+		w = strings.TrimSuffix(strings.TrimSuffix(w, "'s"), "’s")
+		if w != "" && !strings.Contains(src, w) {
+			return false
+		}
+	}
+	return true
 }
 
 // Struck stands where a pass offered wording of its own.
