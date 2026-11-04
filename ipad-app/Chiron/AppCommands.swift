@@ -153,6 +153,58 @@ enum AppCommands {
             }, creationDate: Date())
             let stroke = PKStroke(ink: PKInk(.pen, color: Ink.onPaper), path: path)
             d.drew(on: page, (d.ink[page] ?? PKDrawing()).appending(PKDrawing(strokes: [stroke])))
+        case "piece/new":
+            guard let title = args["title"] as? String else { throw Failure.badArguments("piece/new needs title") }
+            await library.newPiece(titled: title)
+        case "piece/type":
+            // The whole text, as if the writer had typed it.
+            guard let p = library.piece else { throw Failure.noBook }
+            guard let text = args["text"] as? String else { throw Failure.badArguments("piece/type needs text") }
+            p.edit(text)
+        case "piece/save":
+            guard let p = library.piece else { throw Failure.noBook }
+            await p.flush()
+        case "piece/pass":
+            // Started and left running: on the sprite a pass takes minutes.
+            guard let p = library.piece else { throw Failure.noBook }
+            guard let pass = args["pass"] as? String else { throw Failure.badArguments("piece/pass needs pass") }
+            Task { await p.runPass(pass) }
+        case "piece/finding":
+            guard let p = library.piece else { throw Failure.noBook }
+            switch args["id"] as? String {
+            case "next": p.next()
+            case "previous": p.previous()
+            case let id?: p.select(id)
+            case nil: throw Failure.badArguments("piece/finding needs id: a finding's id, next or previous")
+            }
+        case "piece/dismiss":
+            guard let p = library.piece else { throw Failure.noBook }
+            guard let id = args["id"] as? String else { throw Failure.badArguments("piece/dismiss needs id") }
+            await p.dismiss(id)
+        case "piece/compare":
+            guard let p = library.piece else { throw Failure.noBook }
+            guard let before = args["before"] as? String, let after = args["after"] as? String else {
+                throw Failure.badArguments("piece/compare needs before and after")
+            }
+            await p.compare(before: before, after: after)
+        case "piece/about":
+            guard let p = library.piece else { throw Failure.noBook }
+            if let prompt = args["prompt"] as? String { p.setPrompt(prompt) }
+            if let title = args["title"] as? String { p.rename(title) }
+            if let open = args["open"] as? Int { p.aboutShown = open != 0 }
+        case "piece/revision":
+            guard let p = library.piece else { throw Failure.noBook }
+            await p.markRevision(note: args["note"] as? String ?? "")
+        case "piece/sheet":
+            // findings, compare or settings, open=1 or open=0.
+            guard let p = library.piece else { throw Failure.noBook }
+            let open = (args["open"] as? Int ?? 1) != 0
+            switch args["name"] as? String {
+            case "findings": p.findingsShown = open
+            case "compare": p.compareShown = open
+            case "settings": p.settingsShown = open
+            default: throw Failure.badArguments("piece/sheet needs name: findings, compare or settings")
+            }
         case "move":
             guard let subject = args["subject"] as? String else { throw Failure.badArguments("move needs subject") }
             let shelf = (args["shelf"] as? String).flatMap { $0.isEmpty ? nil : $0 }
@@ -444,6 +496,24 @@ enum AppCommands {
                                "ink_strokes": d.ink.values.reduce(0) { $0 + $1.strokes.count },
                                "can_undo": d.canUndo,
                                "overlaid_pages": d.overlaidPages.sorted()]
+        }
+        if let p = library.piece {
+            out["piece"] = [
+                "id": p.id, "title": p.title, "version": p.version, "words": p.words,
+                "text": String(p.text.prefix(2000)), "prompt": p.prompt,
+                "dirty": p.dirty, "loaded": p.loaded, "error": p.error ?? "",
+                "conflict": p.conflict != nil, "running": p.running,
+                "passes": p.passes.map(\.id), "runs": p.runs.map { ["id": $0.id, "pass": $0.pass, "status": $0.status] },
+                "run": p.run?.id ?? "", "selected": p.selected ?? "",
+                "findings": p.findings.map { f in
+                    ["id": f.id, "quote": f.quote, "problem": f.problem,
+                     "located": p.located(f.id).map { [$0.location, $0.length] } ?? [], "dealt": p.dealtWith(f.id)] as [String: Any]
+                },
+                "revisions": p.revisions.map { ["n": $0.n, "major": $0.major ?? false, "note": $0.note ?? ""] },
+                "verdict": p.verdict.map { ["better": $0.better, "why": $0.why] } ?? [:],
+                "findings_shown": p.findingsShown, "compare_shown": p.compareShown,
+                "settings_shown": p.settingsShown, "about_shown": p.aboutShown,
+            ] as [String: Any]
         }
         if let p = library.planning {
             out["plan_card"] = ["id": p.id, "title": p.title, "scale": p.scale, "done": p.done, "turns": p.plan.count,

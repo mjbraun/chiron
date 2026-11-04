@@ -399,7 +399,10 @@ symptom, the cause, what to do. Add to it in the same commit as the fix.
   that message, on the device and Mac builds together. `xcodebuild
   -showComponent MetalToolchain -json` says "installed" and brings the
   mount up; the next build goes through. Do not download the component
-  again; check it and retry.
+  again; check it and retry. When it says "uninstalled" instead
+  (2026-11-04, after Xcode moved to 27B47), the toolchain is gone for
+  that Xcode build and `xcodebuild -downloadComponent MetalToolchain` is
+  the fix.
 - **xcodebuild will not register a new device (2026-09-05).** With a
   phone plugged in for the first time it fails with "No Accounts: Add a
   new account in Accounts settings" and "provisioning profile doesn't

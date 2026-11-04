@@ -67,6 +67,12 @@ You are on the machine that serves the book. Facts that matter:
 - App tests and Simulator walks need the Mac: `scripts/sim-run.sh test`,
   `scripts/sim-verify.sh`. The Mac runs the same app as a Catalyst build:
   `scripts/mac-run.sh` (build, run, test, harness).
+- Writing: a piece is a library row of kind `piece` (`server-go/writing`,
+  `httpapi/pieces.go`, the app's `WritingView`). The writer writes every
+  word; a pass flags one mechanical problem, anchored by the draft's own
+  words, and wording a model offers is struck on the server
+  (`writing.StrikeWording`). Passes run as background jobs; drive mode
+  stubs them with a filler finder. Design: `WRITING-PLAN.md`.
 - Plans and status: `IPAD-PLAN.md`, `SPRITE-DEV-PLAN.md`. Open material
   the book builder may adapt, with licences and fetch recipes, and the
   design for building from it: `OPEN-SOURCES.md`.

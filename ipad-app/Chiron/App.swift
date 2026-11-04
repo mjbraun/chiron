@@ -81,6 +81,9 @@ struct ContentView: View {
             } else if let doc = library.document {
                 DocumentReaderView(doc: doc)
                     .id(doc.id)
+            } else if let piece = library.piece {
+                WritingView(piece: piece)
+                    .id(piece.id)
             } else {
                 BookshelfView()
             }
@@ -371,6 +374,8 @@ struct BookshelfView: View {
     @State private var newShelfName = ""
     @State private var readingLink = false
     @State private var link = ""
+    @State private var namingPiece = false
+    @State private var newPieceTitle = ""
     /// The sidebar shows from the start, in portrait too; it is how the
     /// library is found and filed.
     @State private var columns: NavigationSplitViewVisibility = .all
@@ -428,6 +433,13 @@ struct BookshelfView: View {
         } message: {
             Text("A page is kept here to read and ask about. A feed is followed: its posts become chapters, newest first.")
         }
+        .alert("New piece of writing", isPresented: $namingPiece) {
+            TextField("Title", text: $newPieceTitle)
+            Button("Start writing") { Task { await library.newPiece(titled: newPieceTitle) } }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("You write every word. Passes flag what to look at again; they never offer wording.")
+        }
         .alert("New shelf", isPresented: $namingShelf) {
             TextField("Name", text: $newShelfName)
             Button("Make it") { Task { await library.createShelf(named: newShelfName) } }
@@ -467,6 +479,12 @@ struct BookshelfView: View {
                 importingPDF = true
             } label: {
                 Label("Import a PDF or EPUB", systemImage: "doc.badge.plus")
+            }
+            Button {
+                newPieceTitle = ""
+                namingPiece = true
+            } label: {
+                Label("New piece of writing", systemImage: "square.and.pencil")
             }
             Button(action: startNewShelf) {
                 Label("New shelf", systemImage: "folder.badge.plus")

@@ -1,0 +1,600 @@
+import SwiftUI
+import UIKit
+
+/// A piece open for writing: the writer's text, with the findings of the
+/// pass shown highlighted where they are, and beside it (a sheet on the
+/// phone) the findings to step through. The model flags; the writer
+/// writes every word.
+struct WritingView: View {
+    @EnvironmentObject var library: Library
+    @ObservedObject var piece: PieceSession
+
+    var body: some View {
+        NavigationStack {
+            PieceEditor(piece: piece)
+                .ignoresSafeArea(edges: .bottom)
+                .safeAreaInset(edge: .top, spacing: 0) { banners }
+                .overlay(alignment: .bottomLeading) { status }
+                .navigationTitle(piece.title)
+                .toolbarTitleDisplayMode(.inline)
+                .toolbar { toolbar }
+                .inspector(isPresented: $piece.findingsShown) {
+                    FindingsPanel(piece: piece)
+                        .inspectorColumnWidth(min: 280, ideal: 340, max: 460)
+                }
+        }
+        .sheet(isPresented: $piece.aboutShown) {
+            PieceAboutSheet(piece: piece)
+        }
+        .sheet(isPresented: $piece.compareShown) {
+            CompareSheet(piece: piece)
+        }
+        .sheet(isPresented: $piece.settingsShown, onDismiss: { Task { await piece.reloadPasses() } }) {
+            WritingSettingsView(service: piece.service)
+        }
+    }
+
+    @ToolbarContentBuilder private var toolbar: some ToolbarContent {
+        ToolbarItem(placement: .topBarLeading) {
+            Button { library.closeBook() } label: {
+                Label("Bookshelf", systemImage: "books.vertical")
+            }
+            .accessibilityLabel("Bookshelf")
+        }
+        ToolbarItemGroup(placement: .topBarTrailing) {
+            Menu {
+                Section("Run a pass") {
+                    ForEach(piece.passes) { p in
+                        Button(p.name) { Task { await piece.runPass(p.id) } }
+                    }
+                }
+                Button { piece.settingsShown = true } label: {
+                    Label("Edit the passes and prompt", systemImage: "slider.horizontal.3")
+                }
+            } label: {
+                if piece.running {
+                    Label("A pass is running", systemImage: "hourglass")
+                } else {
+                    Label("Passes", systemImage: "text.magnifyingglass")
+                }
+            }
+            .accessibilityLabel("Passes")
+            Button { piece.previous() } label: { Label("Previous finding", systemImage: "chevron.up") }
+                .keyboardShortcut("[", modifiers: .command)
+                .disabled(piece.findings.isEmpty)
+            Button { piece.next() } label: { Label("Next finding", systemImage: "chevron.down") }
+                .keyboardShortcut("]", modifiers: .command)
+                .disabled(piece.findings.isEmpty)
+            Button { piece.compareShown = true } label: {
+                Label("Compare blind", systemImage: "arrow.left.arrow.right")
+            }
+            .keyboardShortcut("b", modifiers: [.command, .shift])
+        }
+        ToolbarSpacer(.fixed, placement: .topBarTrailing)
+        ToolbarItemGroup(placement: .topBarTrailing) {
+            Button { piece.aboutShown = true } label: {
+                Label("About this piece", systemImage: "info.circle")
+            }
+            Button { piece.findingsShown.toggle() } label: {
+                Label("Findings", systemImage: "sidebar.right")
+            }
+            .keyboardShortcut("i", modifiers: [.command, .option])
+            RequestButton()
+        }
+    }
+
+    @ViewBuilder private var banners: some View {
+        VStack(spacing: 0) {
+            if let server = piece.conflict {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("This piece changed on another device while it changed here.")
+                        .font(.callout.weight(.semibold))
+                    Text("Whichever copy you keep, the other is kept as a revision.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                    HStack {
+                        Button("Keep this device's") { Task { await piece.resolve(keepMine: true) } }
+                            .buttonStyle(.borderedProminent)
+                        Button("Take the other's (\(server.text.split(whereSeparator: \.isWhitespace).count) words)") {
+                            Task { await piece.resolve(keepMine: false) }
+                        }
+                        .buttonStyle(.bordered)
+                    }
+                }
+                .padding(12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.orange.opacity(0.12))
+            }
+            if let err = piece.error {
+                Text(err)
+                    .font(.footnote)
+                    .foregroundStyle(.red)
+                    .padding(.horizontal, 12).padding(.vertical, 6)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(.bar)
+            }
+        }
+    }
+
+    private var status: some View {
+        Text("\(piece.words) words · \(piece.dirty ? "saving" : "saved")")
+            .font(Typography.sans(12, relativeTo: .caption))
+            .monospacedDigit()
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 10).padding(.vertical, 4)
+            .background(.regularMaterial, in: .capsule)
+            .padding(12)
+            .accessibilityIdentifier("piece-status")
+    }
+}
+
+/// The writer's text, editable, with the shown pass's findings laid over
+/// it: each one tinted, the one the writer is on stronger. Putting the
+/// caret in a finding's words picks it in the list.
+struct PieceEditor: UIViewRepresentable {
+    @ObservedObject var piece: PieceSession
+
+    static var font: UIFont { Typography.uiSerif(19) }
+
+    func makeCoordinator() -> Coordinator { Coordinator(piece: piece) }
+
+    func makeUIView(context: Context) -> UITextView {
+        let tv = UITextView()
+        tv.font = Self.font
+        tv.textColor = .label
+        tv.backgroundColor = .systemBackground
+        tv.textContainerInset = UIEdgeInsets(top: 28, left: 28, bottom: 160, right: 28)
+        tv.alwaysBounceVertical = true
+        tv.keyboardDismissMode = .interactive
+        tv.isFindInteractionEnabled = true
+        tv.text = piece.text
+        tv.delegate = context.coordinator
+        tv.accessibilityIdentifier = "piece-editor"
+        tv.accessibilityLabel = "The draft"
+        context.coordinator.view = tv
+        context.coordinator.paint()
+        return tv
+    }
+
+    func updateUIView(_ tv: UITextView, context: Context) {
+        let c = context.coordinator
+        c.piece = piece
+        if tv.text != piece.text {
+            let sel = tv.selectedRange
+            tv.text = piece.text
+            let len = (piece.text as NSString).length
+            tv.selectedRange = NSRange(location: min(sel.location, len), length: 0)
+        }
+        c.paint()
+        if piece.selected != c.shownFinding {
+            c.shownFinding = piece.selected
+            if let id = piece.selected, let r = piece.located(id) {
+                tv.scrollRangeToVisible(r)
+            }
+        }
+    }
+
+    final class Coordinator: NSObject, UITextViewDelegate {
+        var piece: PieceSession
+        weak var view: UITextView?
+        var shownFinding: String?
+
+        init(piece: PieceSession) { self.piece = piece }
+
+        func textViewDidChange(_ tv: UITextView) {
+            MainActor.assumeIsolated { piece.edit(tv.text) }
+        }
+
+        func textViewDidChangeSelection(_ tv: UITextView) {
+            // Typing inside a tinted finding must not carry the tint on.
+            tv.typingAttributes = [.font: PieceEditor.font, .foregroundColor: UIColor.label]
+            let sel = tv.selectedRange
+            MainActor.assumeIsolated {
+                piece.selection = sel
+                guard sel.length == 0 else { return }
+                for f in piece.findings {
+                    if let r = piece.located(f.id), NSLocationInRange(sel.location, r) || sel.location == NSMaxRange(r) {
+                        if piece.selected != f.id {
+                            shownFinding = f.id
+                            piece.select(f.id)
+                        }
+                        return
+                    }
+                }
+            }
+        }
+
+        /// Lay the findings over the text. Left alone while the keyboard
+        /// is composing (marked text), which restyling would break.
+        func paint() {
+            guard let tv = view, tv.markedTextRange == nil else { return }
+            let storage = tv.textStorage
+            let all = NSRange(location: 0, length: storage.length)
+            let found: [(NSRange, Bool)] = MainActor.assumeIsolated {
+                piece.findings.compactMap { f in piece.located(f.id).map { ($0, f.id == piece.selected) } }
+            }
+            storage.beginEditing()
+            storage.removeAttribute(.backgroundColor, range: all)
+            storage.removeAttribute(.underlineStyle, range: all)
+            for (r, on) in found where NSMaxRange(r) <= storage.length {
+                storage.addAttribute(.backgroundColor, value: UIColor.systemYellow.withAlphaComponent(on ? 0.55 : 0.22), range: r)
+                if on { storage.addAttribute(.underlineStyle, value: NSUnderlineStyle.thick.rawValue, range: r) }
+            }
+            storage.endEditing()
+        }
+    }
+}
+
+/// The shown pass's findings, to step through, with the runs so far and
+/// the revisions kept.
+struct FindingsPanel: View {
+    @ObservedObject var piece: PieceSession
+    @State private var revisionShown: PieceRevision?
+
+    var body: some View {
+        List {
+            if piece.runs.isEmpty {
+                Section {
+                    Text("Run a pass from the magnifier. Each pass looks for one kind of problem and quotes where it is. It says what is wrong, never how to word it.")
+                        .font(.callout).foregroundStyle(.secondary)
+                }
+            }
+            if let run = piece.run {
+                Section {
+                    Picker("Pass", selection: Binding(get: { run.id }, set: { id in Task { await piece.show(run: id) } })) {
+                        ForEach(piece.runs) { r in
+                            Text("\(r.passName) · \(stamp(r.startedAt))").tag(r.id)
+                        }
+                    }
+                    .accessibilityIdentifier("run-picker")
+                    if run.running {
+                        HStack(spacing: 8) {
+                            ProgressView()
+                            Text("Reading the draft for \(run.passName.lowercased())").foregroundStyle(.secondary)
+                        }
+                    } else if run.failed {
+                        Text(run.error ?? "The pass failed.").font(.footnote).foregroundStyle(.red)
+                    } else if piece.findings.isEmpty {
+                        Text("Nothing left from this pass.").foregroundStyle(.secondary)
+                    }
+                    ForEach(piece.findings) { f in
+                        FindingRow(piece: piece, finding: f)
+                    }
+                } footer: {
+                    if let n = run.dropped, n > 0 {
+                        Text("\(n) more quoted words the draft does not hold, and were left out.")
+                    }
+                }
+            }
+            if !piece.revisions.isEmpty {
+                Section("Revisions") {
+                    ForEach(piece.revisions.reversed()) { r in
+                        Button {
+                            revisionShown = r
+                        } label: {
+                            VStack(alignment: .leading, spacing: 2) {
+                                HStack {
+                                    Text("Revision \(r.n)").font(.callout.weight(r.major == true ? .semibold : .regular))
+                                    if r.major == true { Image(systemName: "bookmark.fill").foregroundStyle(.orange).font(.caption) }
+                                    Spacer()
+                                    Text(stamp(r.at)).font(.caption).foregroundStyle(.secondary)
+                                }
+                                if let note = r.note, !note.isEmpty {
+                                    Text(note).font(.footnote).foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+        }
+        .listStyle(.insetGrouped)
+        .sheet(item: $revisionShown) { r in
+            RevisionSheet(piece: piece, revision: r)
+        }
+    }
+
+    private func stamp(_ raw: String) -> String {
+        guard let d = ISO8601DateFormatter().date(from: raw) else { return raw }
+        return d.formatted(.dateTime.month(.abbreviated).day().hour().minute())
+    }
+}
+
+struct FindingRow: View {
+    @ObservedObject var piece: PieceSession
+    let finding: Finding
+
+    private var on: Bool { piece.selected == finding.id }
+    private var dealt: Bool { piece.dealtWith(finding.id) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline) {
+                if finding.quote.isEmpty {
+                    Text("The whole piece").font(Typography.sans(13, weight: .semibold, relativeTo: .caption)).foregroundStyle(.secondary)
+                } else {
+                    Text(finding.quote)
+                        .font(Typography.serifItalic(16))
+                        .lineLimit(3)
+                        .strikethrough(dealt)
+                }
+                Spacer()
+                if dealt {
+                    Text("rewritten").font(.caption.weight(.semibold)).foregroundStyle(.green)
+                }
+            }
+            Text(finding.problem)
+                .font(Typography.sans(14, relativeTo: .callout))
+                .foregroundStyle(dealt ? .secondary : .primary)
+                .textSelection(.enabled)
+            if on {
+                HStack {
+                    Button("Compare blind") { piece.compareShown = true }
+                        .buttonStyle(.bordered).controlSize(.small)
+                    Spacer()
+                    Button(role: .destructive) {
+                        Task { await piece.dismiss(finding.id) }
+                    } label: { Text("Dismiss") }
+                        .buttonStyle(.bordered).controlSize(.small).tint(.red)
+                }
+            }
+        }
+        .padding(.vertical, 4)
+        .contentShape(Rectangle())
+        .onTapGesture { piece.select(finding.id) }
+        .listRowBackground(on ? Color.yellow.opacity(0.18) : nil)
+        .swipeActions {
+            Button(role: .destructive) { Task { await piece.dismiss(finding.id) } } label: {
+                Label("Dismiss", systemImage: "xmark")
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("finding-\(finding.id)")
+    }
+}
+
+/// The piece's title and its own prompt: who it is for and what it must
+/// land, which every pass reads.
+struct PieceAboutSheet: View {
+    @ObservedObject var piece: PieceSession
+    @Environment(\.dismiss) private var dismiss
+    @State private var title = ""
+    @State private var prompt = ""
+    @State private var note = ""
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Title") {
+                    TextField("Title", text: $title)
+                }
+                Section {
+                    TextEditor(text: $prompt)
+                        .frame(minHeight: 140)
+                        .font(Typography.serif(16))
+                        .accessibilityLabel("This piece's prompt")
+                } header: {
+                    Text("This piece's prompt")
+                } footer: {
+                    Text("Who it is for and the one thing it must land. Every pass reads it after the global prompt.")
+                }
+                Section {
+                    TextField("What changed, for later", text: $note)
+                    Button("Mark a major revision") {
+                        let n = note
+                        Task { await piece.markRevision(note: n) }
+                        note = ""
+                    }
+                } header: {
+                    Text("Revisions")
+                } footer: {
+                    Text("Every pass keeps the text it read. Mark the ones that matter: after a workshop, before a rewrite.")
+                }
+            }
+            .navigationTitle("About this piece")
+            .toolbarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") {
+                        piece.rename(title)
+                        piece.setPrompt(prompt)
+                        dismiss()
+                    }
+                }
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+            }
+            .onAppear {
+                title = piece.title
+                prompt = piece.prompt
+            }
+        }
+        .presentationSizing(.form)
+    }
+}
+
+/// The blind comparison: the words as they were and as they are, to a
+/// fresh call that sees them in random order and nothing of which is
+/// the rewrite.
+struct CompareSheet: View {
+    @ObservedObject var piece: PieceSession
+    @Environment(\.dismiss) private var dismiss
+    @State private var before = ""
+    @State private var after = ""
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Before") {
+                    TextEditor(text: $before).frame(minHeight: 90).font(Typography.serif(16))
+                        .accessibilityLabel("Before")
+                }
+                Section("After") {
+                    TextEditor(text: $after).frame(minHeight: 90).font(Typography.serif(16))
+                        .accessibilityLabel("After")
+                }
+                Section {
+                    Button {
+                        let (b, a) = (before, after)
+                        Task { await piece.compare(before: b, after: a) }
+                    } label: {
+                        if piece.comparing { ProgressView() } else { Text("Compare blind") }
+                    }
+                    .accessibilityIdentifier("compare-run")
+                    .disabled(piece.comparing || before.isBlank || after.isBlank)
+                } footer: {
+                    Text("A fresh call reads the two in random order and is told nothing of which is the rewrite, so it cannot favour the newer one.")
+                }
+                if let v = piece.verdict {
+                    Section("Verdict") {
+                        Text(v.better == "b" ? "After reads better." : v.better == "a" ? "Before reads better." : "Nothing between them.")
+                            .font(.headline)
+                        Text(v.why).textSelection(.enabled)
+                    }
+                }
+            }
+            .navigationTitle("Compare blind")
+            .toolbarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+            }
+            .onAppear {
+                piece.verdict = nil
+                (before, after) = piece.beforeAndAfter(piece.selected)
+            }
+        }
+        .presentationSizing(.form)
+    }
+}
+
+private extension String {
+    var isBlank: Bool { trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+}
+
+/// A kept revision, read only.
+struct RevisionSheet: View {
+    @ObservedObject var piece: PieceSession
+    let revision: PieceRevision
+    @Environment(\.dismiss) private var dismiss
+    @State private var text: String?
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                if let text {
+                    SelectableText(text: text, font: Typography.uiSerif(17))
+                        .padding()
+                } else {
+                    ProgressView().padding()
+                }
+            }
+            .navigationTitle("Revision \(revision.n)")
+            .toolbarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+            }
+            .task { text = await piece.revisionText(revision.n) ?? "The revision could not be fetched." }
+        }
+    }
+}
+
+/// The global prompt every pass runs behind, and the library of passes:
+/// the writer's own, to edit into their list.
+struct WritingSettingsView: View {
+    let service: WritingService
+    @Environment(\.dismiss) private var dismiss
+    @State private var settings: WritingSettings?
+    @State private var error: String?
+    @State private var saving = false
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if let binding = Binding($settings) {
+                    Form {
+                        Section {
+                            TextEditor(text: binding.global)
+                                .frame(minHeight: 200)
+                                .font(Typography.serif(15))
+                                .accessibilityLabel("The global prompt")
+                        } header: {
+                            Text("Global prompt")
+                        } footer: {
+                            Text("Every pass runs behind this. No encouragement, no wording: whatever the model offers as wording is struck before you see it.")
+                        }
+                        Section("Passes") {
+                            ForEach(binding.passes) { $p in
+                                NavigationLink {
+                                    PassEditor(pass: $p)
+                                } label: {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(p.name)
+                                        Text(p.prompt).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                                    }
+                                }
+                            }
+                            .onDelete { binding.passes.wrappedValue.remove(atOffsets: $0) }
+                            .onMove { binding.passes.wrappedValue.move(fromOffsets: $0, toOffset: $1) }
+                            Button {
+                                binding.passes.wrappedValue.append(WritingPass(id: "", name: "New pass", prompt: ""))
+                            } label: { Label("Add a pass", systemImage: "plus") }
+                        }
+                        if let error {
+                            Text(error).foregroundStyle(.red).font(.callout)
+                        }
+                    }
+                } else if let error {
+                    Text(error).foregroundStyle(.red).padding()
+                } else {
+                    ProgressView()
+                }
+            }
+            .navigationTitle("Passes and prompt")
+            .toolbarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") { Task { await save() } }
+                        .disabled(settings == nil || saving)
+                }
+                ToolbarItem(placement: .topBarLeading) { EditButton() }
+            }
+            .task {
+                do { settings = try await service.writingSettings() } catch {
+                    self.error = "The passes could not be fetched: \(error.localizedDescription)"
+                }
+            }
+        }
+    }
+
+    private func save() async {
+        guard let s = settings else { return }
+        saving = true
+        defer { saving = false }
+        do {
+            settings = try await service.putWritingSettings(s)
+            dismiss()
+        } catch {
+            self.error = "Not saved: every pass needs a name and a prompt, and the global prompt cannot be empty. (\(error.localizedDescription))"
+        }
+    }
+}
+
+struct PassEditor: View {
+    @Binding var pass: WritingPass
+
+    var body: some View {
+        Form {
+            Section("Name") { TextField("Name", text: $pass.name) }
+            Section {
+                TextEditor(text: $pass.prompt).frame(minHeight: 220).font(Typography.serif(15))
+            } header: {
+                Text("What this pass looks for")
+            } footer: {
+                Text("A mechanical check, not a matter of taste: say what to flag and what to leave alone.")
+            }
+        }
+        .navigationTitle(pass.name)
+    }
+}

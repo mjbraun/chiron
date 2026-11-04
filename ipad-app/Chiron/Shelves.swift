@@ -2,7 +2,7 @@ import SwiftUI
 
 /// What a thing in the library is, in the order the sidebar lists them.
 enum LibraryKind: String, CaseIterable, Hashable {
-    case book, primer, feed, reading, pdf
+    case book, primer, feed, reading, pdf, writing
 
     var plural: String {
         switch self {
@@ -11,6 +11,7 @@ enum LibraryKind: String, CaseIterable, Hashable {
         case .feed: return "Feeds"
         case .reading: return "Readings"
         case .pdf: return "PDFs"
+        case .writing: return "Writing"
         }
     }
 
@@ -21,6 +22,7 @@ enum LibraryKind: String, CaseIterable, Hashable {
         case .feed: return "dot.radiowaves.up.forward"
         case .reading: return "book"
         case .pdf: return "doc.richtext"
+        case .writing: return "pencil.line"
         }
     }
 
@@ -31,6 +33,7 @@ enum LibraryKind: String, CaseIterable, Hashable {
         case .feed: return Color(red: 0.77, green: 0.42, blue: 0.14)
         case .reading: return Color(red: 0.48, green: 0.29, blue: 0.53)
         case .pdf: return Color(red: 0.55, green: 0.29, blue: 0.27)
+        case .writing: return Color(red: 0.35, green: 0.35, blue: 0.38)
         }
     }
 }
@@ -105,6 +108,7 @@ enum LibrarySort: String, CaseIterable {
 extension SubjectInfo {
     var libraryKind: LibraryKind {
         if isPDF { return .pdf }
+        if isPiece { return .writing }
         if isFeed { return .feed }
         if isReading { return .reading }
         if isPrimer && scale != "book" { return .primer }

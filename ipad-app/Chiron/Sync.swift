@@ -550,3 +550,68 @@ private struct Health: Decodable {
     struct LLM: Decodable { let connected: Bool }
     let llm: LLM
 }
+
+// MARK: - Writing
+
+extension Sync: WritingService {
+    private func json<T: Encodable>(_ v: T) throws -> Data { try JSONEncoder().encode(v) }
+
+    func createPiece(title: String) async throws -> Piece {
+        try await post("/pieces", body: try json(["title": title]), timeout: 15)
+    }
+
+    func piece(id: String) async throws -> PieceDetail {
+        try await get("/pieces/\(id)", timeout: 30)
+    }
+
+    func putPiece(id: String, _ change: PieceChange) async throws -> PiecePut {
+        let (code, data) = try await sendRaw("PUT", "/pieces/\(id)", body: try json(change), timeout: 30)
+        switch code {
+        case 200:
+            return .stored(try JSONDecoder().decode(Piece.self, from: data))
+        case 409:
+            struct Reply: Decodable { let server: Piece }
+            return .conflict(server: try JSONDecoder().decode(Reply.self, from: data).server)
+        default:
+            throw ServiceError.status(code)
+        }
+    }
+
+    func deletePiece(id: String) async throws {
+        let (code, _) = try await sendRaw("DELETE", "/pieces/\(id)", body: nil, timeout: 15)
+        guard code == 200 else { throw ServiceError.status(code) }
+    }
+
+    func markRevision(id: String, note: String) async throws -> PieceRevision {
+        try await post("/pieces/\(id)/revisions", body: try json(["note": note]), timeout: 15)
+    }
+
+    func revision(id: String, n: Int) async throws -> PieceRevision {
+        try await get("/pieces/\(id)/revisions/\(n)", timeout: 30)
+    }
+
+    func startRun(id: String, pass: String) async throws -> PieceRun {
+        try await post("/pieces/\(id)/runs", body: try json(["pass": pass]), timeout: 30)
+    }
+
+    func run(id: String, run: String) async throws -> PieceRun {
+        try await get("/pieces/\(id)/runs/\(run)", timeout: 15)
+    }
+
+    func setDismissed(id: String, run: String, finding: String, dismissed: Bool) async throws -> PieceRun {
+        try await send("PUT", "/pieces/\(id)/runs/\(run)/findings/\(finding)", body: try json(["dismissed": dismissed]), timeout: 15)
+    }
+
+    /// One model call, answered in the request: a few sentences each way.
+    func compare(piece: String, a: String, b: String) async throws -> CompareVerdict {
+        try await post("/writing/compare", body: try json(["piece": piece, "a": a, "b": b]), timeout: 300)
+    }
+
+    func writingSettings() async throws -> WritingSettings {
+        try await get("/writing/settings", timeout: 15)
+    }
+
+    func putWritingSettings(_ settings: WritingSettings) async throws -> WritingSettings {
+        try await send("PUT", "/writing/settings", body: try json(settings), timeout: 15)
+    }
+}

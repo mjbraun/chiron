@@ -326,6 +326,8 @@ struct SubjectInfo: Codable, Identifiable {
 
     var isPrimer: Bool { kind == "primer" }
     var isPDF: Bool { kind == "pdf" }
+    /// A piece the reader is writing.
+    var isPiece: Bool { kind == "piece" }
     /// A book the reader imported and reads as it is.
     var isReading: Bool { kind == "reading" }
     /// A blog the reader follows, whose chapters are its posts.
@@ -339,6 +341,10 @@ struct SubjectInfo: Codable, Identifiable {
     var building: Bool { isPrimer && status == "building" }
 
     var progressLine: String {
+        if isPiece {
+            guard let d = updated else { return "Writing" }
+            return "Writing · \(d.formatted(.dateTime.month(.abbreviated).day()))"
+        }
         if isPDF {
             guard let n = pages, n > 0 else { return "PDF" }
             if let p = page, p > 0 { return "page \(p + 1) of \(n)" }

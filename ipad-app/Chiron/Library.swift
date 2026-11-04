@@ -78,6 +78,8 @@ final class Library: ObservableObject {
     @Published var session: BookSession?
     /// A PDF open in the reader; a book and a document are never open together.
     @Published var document: DocumentSession?
+    /// The piece open for writing.
+    @Published var piece: PieceSession?
     /// How long after a page turn the position goes to the server.
     var documentPositionDelay: TimeInterval = 2
     private var documentPush: Task<Void, Never>?
@@ -90,6 +92,8 @@ final class Library: ObservableObject {
     /// What the shelf and its books talk to: the connection, or a stand-in
     /// under test.
     let service: ChironService
+    /// What the writing side talks to.
+    let writer: WritingService
     private var sessions: [String: BookSession] = [:]
     let storage: URL
 
@@ -99,9 +103,10 @@ final class Library: ObservableObject {
     /// This app's own build number, CFBundleVersion.
     var runningBuild: Int = Int(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "") ?? 0
 
-    init(storage: URL? = nil, service: ChironService? = nil, defaults: UserDefaults = .standard) {
+    init(storage: URL? = nil, service: ChironService? = nil, writer: WritingService? = nil, defaults: UserDefaults = .standard) {
         self.storage = storage ?? Library.defaultStorage()
         self.service = service ?? sync
+        self.writer = writer ?? (service as? WritingService) ?? sync
         self.defaults = defaults
         self.order = LibrarySort(rawValue: defaults.string(forKey: "shelfOrder") ?? "") ?? .recent
         agent.attach(self)
@@ -674,6 +679,10 @@ final class Library: ObservableObject {
             await openDocument(info)
             return
         }
+        if let info, info.isPiece {
+            await openPiece(id: info.id, title: info.title)
+            return
+        }
         let s = sessions[id] ?? BookSession(
             subjectID: id,
             title: info?.title ?? id,
@@ -701,12 +710,40 @@ final class Library: ObservableObject {
     func closeBook() {
         session?.persist()
         session = nil
+        if let p = piece {
+            piece = nil
+            // What was typed in the last moment goes up as the piece closes.
+            Task { await p.flush() }
+        }
         if let d = document {
             documentPush?.cancel()
             document = nil
             Task { await pushDocumentPosition(d) }
         }
         Task { await refresh() }
+    }
+
+    // MARK: - Writing
+
+    private func openPiece(id: String, title: String) async {
+        let p = PieceSession(id: id, title: title, service: writer)
+        piece = p
+        activeSubjectID = id
+        shelfError = nil
+        await p.load()
+    }
+
+    /// A new piece, opened to write in.
+    func newPiece(titled title: String) async {
+        let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty else { return }
+        do {
+            let p = try await writer.createPiece(title: t)
+            await openPiece(id: p.id, title: p.title)
+            Task { await refresh() }
+        } catch {
+            shelfError = "The piece could not be made: \(error.localizedDescription)"
+        }
     }
 
     // MARK: - Documents
@@ -864,8 +901,12 @@ final class Library: ObservableObject {
         if planning?.id == id { planning = nil }
         sessions[id] = nil
         let primer = subjects.first(where: { $0.id == id })?.isPrimer == true
+        let isPiece = subjects.first(where: { $0.id == id })?.isPiece == true
+        if piece?.id == id { piece = nil }
         do {
-            if primer {
+            if isPiece {
+                try await writer.deletePiece(id: id)
+            } else if primer {
                 try await service.deletePrimer(id: id)
             } else {
                 try await service.forgetReading(id: id)

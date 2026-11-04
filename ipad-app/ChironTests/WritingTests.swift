@@ -1,0 +1,315 @@
+import XCTest
+@testable import Chiron
+
+/// The server's side of a piece, kept in memory: versions, revisions and
+/// runs behave as the server's do.
+final class FakeWriter: WritingService {
+    var piece = Piece(id: "piece-0000abcd", title: "Why sbd", text: "", prompt: "", version: 1)
+    var puts: [PieceChange] = []
+    var revisions: [PieceRevision] = []
+    var runs: [String: PieceRun] = [:]
+    var polls = 0
+    /// What a pass finds, given the text it ran on.
+    var findings: (String) -> [Finding] = { _ in [] }
+    var dismissals: [(String, Bool)] = []
+    var compared: [(String, String)] = []
+    var settings = WritingSettings(global: "No encouragement.", passes: [
+        WritingPass(id: "sanding", name: "Sanding", prompt: "Flag filler."),
+    ])
+    var failPuts = false
+
+    func createPiece(title: String) async throws -> Piece {
+        piece = Piece(id: "piece-0000abcd", title: title, text: "", prompt: "", version: 1)
+        return piece
+    }
+    func piece(id: String) async throws -> PieceDetail {
+        PieceDetail(piece: piece, runs: runs.values.sorted { $0.startedAt > $1.startedAt }, revisions: revisions)
+    }
+    func putPiece(id: String, _ change: PieceChange) async throws -> PiecePut {
+        if failPuts { throw URLError(.cannotConnectToHost) }
+        puts.append(change)
+        guard change.baseVersion == piece.version else { return .conflict(server: piece) }
+        if let t = change.text { piece.text = t }
+        if let t = change.title { piece.title = t }
+        if let p = change.prompt { piece.prompt = p }
+        piece.version += 1
+        return .stored(piece)
+    }
+    func deletePiece(id: String) async throws {}
+    func markRevision(id: String, note: String) async throws -> PieceRevision {
+        if var last = revisions.last, last.text == piece.text {
+            last.major = true
+            last.note = note
+            revisions[revisions.count - 1] = last
+            return last
+        }
+        let r = PieceRevision(n: revisions.count + 1, at: "now", version: piece.version, major: true, note: note, text: piece.text)
+        revisions.append(r)
+        return r
+    }
+    func revision(id: String, n: Int) async throws -> PieceRevision { revisions[n - 1] }
+    func startRun(id: String, pass: String) async throws -> PieceRun {
+        // As the server does, the pass reads a revision of the text.
+        if revisions.last?.text != piece.text {
+            revisions.append(PieceRevision(n: revisions.count + 1, at: "now", version: piece.version, text: piece.text))
+        }
+        let r = PieceRun(id: "run-\(runs.count + 1)", pass: pass, passName: "Sanding", revision: revisions.count, status: "running",
+                         startedAt: "2026-11-04T10:0\(runs.count):00Z", findings: [])
+        runs[r.id] = r
+        return r
+    }
+    func run(id: String, run: String) async throws -> PieceRun {
+        polls += 1
+        var r = runs[run]!
+        if r.running {
+            r.status = "done"
+            r.findings = findings(piece.text)
+            runs[run] = r
+        }
+        return r
+    }
+    func setDismissed(id: String, run: String, finding: String, dismissed: Bool) async throws -> PieceRun {
+        dismissals.append((finding, dismissed))
+        var r = runs[run]!
+        r.findings = r.findings.map { f in
+            var f = f
+            if f.id == finding { f.dismissed = dismissed }
+            return f
+        }
+        runs[run] = r
+        return r
+    }
+    func compare(piece: String, a: String, b: String) async throws -> CompareVerdict {
+        compared.append((a, b))
+        return CompareVerdict(better: "b", why: "the actor is the subject")
+    }
+    func writingSettings() async throws -> WritingSettings { settings }
+    func putWritingSettings(_ s: WritingSettings) async throws -> WritingSettings { settings = s; return s }
+}
+
+@MainActor
+final class WritingTests: XCTestCase {
+    private func session(_ w: FakeWriter) async -> PieceSession {
+        let s = PieceSession(id: w.piece.id, title: w.piece.title, service: w)
+        s.saveDelay = 0
+        s.pollEvery = 0
+        await s.load()
+        return s
+    }
+
+    // MARK: - Finding the words
+
+    func testAFindingIsFoundAtItsOccurrence() {
+        let text = "It is very fast 🚀. It is very small."
+        let second = Finding(id: "f2", quote: "very", occurrence: 1, problem: "filler")
+        let r = FindingLocator.range(of: second, in: text)
+        XCTAssertEqual(r.map { (text as NSString).substring(with: $0) }, "very")
+        XCTAssertGreaterThan(r!.location, (text as NSString).range(of: "🚀").location, "the second very is after the rocket")
+        XCTAssertNil(FindingLocator.range(of: Finding(id: "f3", quote: "very", occurrence: 2, problem: ""), in: text),
+                     "a third occurrence is not there")
+        XCTAssertNil(FindingLocator.range(of: Finding(id: "f4", quote: "", occurrence: 0, problem: "whole piece"), in: text))
+        XCTAssertEqual(FindingLocator.sentence(around: r!, in: text), "It is very small.")
+    }
+
+    // MARK: - Saving
+
+    func testTypingIsSavedAtTheVersionItWasMadeFrom() async {
+        let w = FakeWriter()
+        let s = await session(w)
+        s.edit("A block device.")
+        await s.flush()
+        XCTAssertEqual(w.puts.last?.baseVersion, 1)
+        XCTAssertEqual(w.piece.text, "A block device.")
+        XCTAssertEqual(s.version, 2)
+        s.edit("A block device, not a filesystem.")
+        await s.flush()
+        XCTAssertEqual(w.puts.last?.baseVersion, 2)
+        XCTAssertEqual(w.piece.version, 3)
+    }
+
+    func testAPromptAndTitleGoUpWithoutTouchingTheText() async {
+        let w = FakeWriter()
+        w.piece.text = "Kept."
+        let s = await session(w)
+        s.setPrompt("For engineers who use EBS.")
+        s.rename("Why a block device")
+        await s.flush()
+        XCTAssertEqual(w.piece.prompt, "For engineers who use EBS.")
+        XCTAssertEqual(w.piece.title, "Why a block device")
+        XCTAssertEqual(w.piece.text, "Kept.")
+        XCTAssertNil(w.puts.last?.text, "the text is not sent when it did not change")
+    }
+
+    /// Two devices both changed the piece: nothing either wrote is lost.
+    /// Keeping this device's copy saves it over the other; taking the
+    /// other's sets this one aside as a revision first.
+    func testAConflictLosesNeitherCopy() async {
+        let w = FakeWriter()
+        let s = await session(w)
+        w.piece.text = "Theirs."
+        w.piece.version = 5
+        s.edit("Mine.")
+        await s.flush()
+        XCTAssertEqual(s.conflict?.text, "Theirs.")
+        XCTAssertEqual(w.piece.text, "Theirs.", "a stale save changes nothing")
+
+        await s.resolve(keepMine: false)
+        XCTAssertNil(s.conflict)
+        XCTAssertEqual(s.text, "Theirs.")
+        XCTAssertEqual(w.piece.text, "Theirs.")
+        XCTAssertEqual(w.revisions.map(\.text), ["Mine."], "this device's copy is kept as a revision")
+
+        w.piece.text = "Theirs again."
+        w.piece.version += 1
+        s.edit("Mine again.")
+        await s.flush()
+        XCTAssertNotNil(s.conflict)
+        await s.resolve(keepMine: true)
+        XCTAssertNil(s.conflict)
+        XCTAssertEqual(w.piece.text, "Mine again.")
+    }
+
+    func testAnEditMadeWhileTheServerIsAwayIsKeptForTheNextSave() async {
+        let w = FakeWriter()
+        let s = await session(w)
+        w.failPuts = true
+        s.edit("Offline words.")
+        await s.flush()
+        XCTAssertNotNil(s.error)
+        w.failPuts = false
+        await s.flush()
+        XCTAssertEqual(w.piece.text, "Offline words.")
+        XCTAssertNil(s.error)
+    }
+
+    // MARK: - Passes
+
+    func testAPassSavesFirstRunsAndShowsItsFindingsInTheText() async {
+        let w = FakeWriter()
+        w.findings = { text in
+            text.contains("really") ? [
+                Finding(id: "f1", quote: "really", occurrence: 0, problem: "filler"),
+                Finding(id: "f2", quote: "", occurrence: 0, problem: "the piece never says why"),
+                Finding(id: "f3", quote: "really", occurrence: 1, problem: "filler again"),
+            ] : []
+        }
+        let s = await session(w)
+        s.edit("It is really fast. It is really small.")
+        await s.runPass("sanding")
+        XCTAssertEqual(w.piece.text, "It is really fast. It is really small.", "the pass reads what was typed")
+        XCTAssertFalse(s.running)
+        XCTAssertEqual(s.findings.map(\.id), ["f1", "f2", "f3"])
+        XCTAssertEqual(s.selected, "f1", "the first finding is selected")
+        XCTAssertEqual(s.located("f1")?.location, 6)
+        XCTAssertNil(s.located("f2"), "a finding about the whole piece has no place")
+
+        s.next()
+        XCTAssertEqual(s.selected, "f2")
+        s.next()
+        XCTAssertEqual(s.selected, "f3")
+        s.next()
+        XCTAssertEqual(s.selected, "f1", "forward wraps")
+        s.previous()
+        XCTAssertEqual(s.selected, "f3", "and so does back")
+
+        // The writer cut the first "really": that finding is dealt with,
+        // and the third stays on its own words, not the first's.
+        s.edit("It is fast. It is really small.")
+        XCTAssertTrue(s.dealtWith("f1"))
+        XCTAssertNil(s.located("f1"))
+        XCTAssertFalse(s.dealtWith("f2"), "a whole-piece finding is never dealt with by an edit")
+        XCTAssertEqual(s.located("f3")?.location, 18)
+        // Typing before it moves it; typing after it leaves it alone.
+        s.edit("Now: It is fast. It is really small.")
+        XCTAssertEqual(s.located("f3")?.location, 23)
+        s.edit("Now: It is fast. It is really small!")
+        XCTAssertEqual(s.located("f3")?.location, 23)
+        XCTAssertEqual(s.located("f3")?.length, 6)
+
+        await s.dismiss("f3")
+        XCTAssertEqual(w.dismissals.first?.0, "f3")
+        XCTAssertEqual(s.findings.map(\.id), ["f1", "f2"], "a dismissed finding leaves the list")
+    }
+
+    /// Opened again later, a run's findings are found in the revision the
+    /// pass read and carried across what the writer has changed since.
+    func testFindingsAreCarriedFromTheirRevisionToTheTextNow() async {
+        let w = FakeWriter()
+        w.findings = { _ in [
+            Finding(id: "f1", quote: "really", occurrence: 0, problem: "filler"),
+            Finding(id: "f2", quote: "really", occurrence: 1, problem: "filler"),
+        ] }
+        let first = await session(w)
+        first.edit("It is really fast. It is really small.")
+        await first.runPass("sanding")
+        // Elsewhere, the first "really" is cut and a sentence added before.
+        w.piece.text = "Hello. It is fast. It is really small."
+        w.piece.version += 1
+        let again = await session(w)
+        XCTAssertTrue(again.dealtWith("f1"))
+        let r = again.located("f2")
+        XCTAssertEqual(r.map { (again.text as NSString).substring(with: $0) }, "really")
+        XCTAssertEqual(r?.location, 25)
+    }
+
+    func testTheMappingCarriesRangesAcrossEdits() {
+        let m = FindingLocator.mapping(from: "abc def ghi", to: "XX abc dZf ghi!")
+        XCTAssertEqual(m.map(NSRange(location: 0, length: 3)).range, NSRange(location: 3, length: 3), "insertions before shift")
+        XCTAssertFalse(m.map(NSRange(location: 0, length: 3)).touched)
+        XCTAssertTrue(m.map(NSRange(location: 4, length: 3)).touched, "a change inside touches")
+        XCTAssertEqual(m.map(NSRange(location: 8, length: 3)).range, NSRange(location: 11, length: 3), "the end stops before what was typed after")
+        XCTAssertFalse(m.map(NSRange(location: 8, length: 3)).touched)
+    }
+
+    func testABlindComparisonSendsBeforeAndAfter() async {
+        let w = FakeWriter()
+        let s = await session(w)
+        await s.compare(before: "The decision was made by the team.", after: "The team decided.")
+        XCTAssertEqual(w.compared.first?.0, "The decision was made by the team.")
+        XCTAssertEqual(w.compared.first?.1, "The team decided.")
+        XCTAssertEqual(s.verdict?.better, "b")
+    }
+
+    func testMarkingARevisionSavesFirst() async {
+        let w = FakeWriter()
+        let s = await session(w)
+        s.edit("After the workshop.")
+        await s.markRevision(note: "after the workshop")
+        XCTAssertEqual(w.revisions.first?.text, "After the workshop.")
+        XCTAssertEqual(s.revisions.first?.note, "after the workshop")
+    }
+
+    // MARK: - In the library
+
+    func testAPieceRowOpensTheWritingView() async {
+        let fake = FakeService()
+        fake.onSubjects = {
+            SubjectsResponse(subjects: [SubjectInfo(id: "piece-0000abcd", title: "Why sbd", kind: "piece")], active: nil, shelves: [])
+        }
+        let w = FakeWriter()
+        let storage = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let library = Library(storage: storage, service: fake, writer: w)
+        await library.refresh()
+        XCTAssertEqual(library.subjects.first?.libraryKind, .writing)
+        XCTAssertEqual(library.listed(in: .kind(.writing)).map(\.id), ["piece-0000abcd"])
+        await library.open("piece-0000abcd")
+        XCTAssertNil(library.session, "a piece is not a book")
+        XCTAssertEqual(library.piece?.id, "piece-0000abcd")
+        library.piece?.saveDelay = 60
+        library.piece?.edit("Typed just before closing.")
+        library.closeBook()
+        XCTAssertNil(library.piece)
+        for _ in 0..<50 where w.piece.text.isEmpty { try? await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertEqual(w.piece.text, "Typed just before closing.", "closing saves what was typed")
+    }
+
+    func testANewPieceIsMadeAndOpened() async {
+        let fake = FakeService()
+        fake.onSubjects = { SubjectsResponse(subjects: [], active: nil, shelves: []) }
+        let w = FakeWriter()
+        let storage = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let library = Library(storage: storage, service: fake, writer: w)
+        await library.newPiece(titled: "A new post")
+        XCTAssertEqual(library.piece?.title, "A new post")
+    }
+}

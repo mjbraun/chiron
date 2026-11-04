@@ -247,6 +247,7 @@ struct LibraryRow: View {
     let subject: SubjectInfo
     var showShelf = true
     var dense = false
+    @State private var confirmingDelete = false
 
     private var openable: Bool { subject.drafting || (!subject.authoring && !subject.failed) }
     private var isOpen: Bool { subject.id == library.activeSubjectID }
@@ -267,6 +268,7 @@ struct LibraryRow: View {
         case .reading: return "Imported book"
         case .primer: return "Primer"
         case .book: return "Smart book"
+        case .writing: return "Writing"
         }
     }
 
@@ -311,6 +313,13 @@ struct LibraryRow: View {
         // Filed by dragging onto a shelf in the sidebar, or by the menu for
         // a hand that would rather not drag.
         .draggable(subject.id)
+        // A piece is the writer's own words, and its revisions go with it.
+        .confirmationDialog("Delete \"\(subject.title)\"?", isPresented: $confirmingDelete, titleVisibility: .visible) {
+            Button("Delete the piece and its revisions", role: .destructive) {
+                Task { await library.forget(subject.id) }
+            }
+            Button("Keep it", role: .cancel) {}
+        }
         .contextMenu {
             Menu("Move to") {
                 Button {
@@ -328,11 +337,15 @@ struct LibraryRow: View {
                     .disabled(subject.shelf == shelf.id)
                 }
             }
-            if subject.isFeed || subject.isReading || subject.isPrimer {
+            if subject.isFeed || subject.isReading || subject.isPrimer || subject.isPiece {
                 Button(role: .destructive) {
-                    Task { await library.forget(subject.id) }
+                    if subject.isPiece {
+                        confirmingDelete = true
+                    } else {
+                        Task { await library.forget(subject.id) }
+                    }
                 } label: {
-                    Label(subject.isFeed ? "Unfollow" : "Take off the shelf", systemImage: "trash")
+                    Label(subject.isFeed ? "Unfollow" : subject.isPiece ? "Delete the piece" : "Take off the shelf", systemImage: "trash")
                 }
                 .disabled(subject.authoring || subject.building)
             }

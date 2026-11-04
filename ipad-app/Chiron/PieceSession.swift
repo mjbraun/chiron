@@ -1,0 +1,381 @@
+import Foundation
+
+/// One piece open for writing: the text as the writer types it, saved to
+/// the server a moment after they stop, and the passes run over it with
+/// the findings of the one shown, found in the text as it is now.
+@MainActor
+final class PieceSession: ObservableObject, Identifiable {
+    let id: String
+    let service: WritingService
+    @Published private(set) var title: String
+    @Published private(set) var text = ""
+    @Published private(set) var prompt = ""
+    @Published private(set) var version = 0
+    @Published private(set) var runs: [PieceRun] = []
+    @Published private(set) var revisions: [PieceRevision] = []
+    @Published private(set) var passes: [WritingPass] = []
+    @Published private(set) var loaded = false
+    /// The run whose findings are shown; the newest when nil.
+    @Published var shownRun: String?
+    /// The finding the writer is on.
+    @Published var selected: String?
+    /// The server's copy, when it and this device both changed the piece.
+    @Published private(set) var conflict: Piece?
+    @Published var error: String?
+    @Published private(set) var comparing = false
+    @Published var verdict: CompareVerdict?
+    /// The editor's selection, for a comparison's "after".
+    @Published var selection = NSRange(location: 0, length: 0)
+    /// The findings list beside the text (a sheet on the phone).
+    @Published var findingsShown = true
+    /// The sheets the writing view raises.
+    @Published var aboutShown = false
+    @Published var compareShown = false
+    @Published var settingsShown = false
+
+    /// Where the shown run's findings are in the text now: found in the
+    /// revision the pass read, carried across the edits since, and kept
+    /// up as the writer types. An edit into a finding's words touches it.
+    struct Anchor: Equatable {
+        var range: NSRange
+        var touched: Bool
+    }
+    @Published private(set) var anchors: [String: Anchor] = [:]
+    private var revisionTexts: [Int: String] = [:]
+
+    var saveDelay: TimeInterval = 1.5
+    var pollEvery: TimeInterval = 3
+
+    private var textDirty = false
+    private var pendingTitle: String?
+    private var pendingPrompt: String?
+    private var saveTask: Task<Void, Never>?
+    private var saving = false
+
+    init(id: String, title: String, service: WritingService) {
+        self.id = id
+        self.title = title
+        self.service = service
+    }
+
+    // MARK: - Loading and saving
+
+    func load() async {
+        do {
+            let d = try await service.piece(id: id)
+            adopt(d.piece)
+            runs = d.runs
+            revisions = d.revisions
+            loaded = true
+            error = nil
+        } catch {
+            self.error = "The piece could not be fetched: \(error.localizedDescription)"
+        }
+        if let set = try? await service.writingSettings() { passes = set.passes }
+        await anchor()
+        if shownRun == nil, selected == nil { selected = findings.first?.id }
+        for r in runs where r.running { await poll(r.id) }
+    }
+
+    private func adopt(_ p: Piece) {
+        title = p.title
+        text = p.text
+        prompt = p.prompt
+        version = p.version
+    }
+
+    var dirty: Bool { textDirty || pendingTitle != nil || pendingPrompt != nil }
+
+    func edit(_ newText: String) {
+        guard newText != text else { return }
+        let e = FindingLocator.edit(from: text, to: newText)
+        anchors = anchors.mapValues { Self.carry($0, across: e) }
+        text = newText
+        textDirty = true
+        scheduleSave()
+    }
+
+    func rename(_ t: String) {
+        let t = t.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty, t != title else { return }
+        title = t
+        pendingTitle = t
+        scheduleSave()
+    }
+
+    func setPrompt(_ p: String) {
+        guard p != prompt else { return }
+        prompt = p
+        pendingPrompt = p
+        scheduleSave()
+    }
+
+    /// An anchor after one edit: shifted by an edit before it, left by one
+    /// after it, touched by one into it.
+    static func carry(_ a: Anchor, across e: (at: Int, removed: Int, inserted: Int)) -> Anchor {
+        var a = a
+        let start = a.range.location, end = NSMaxRange(a.range)
+        let delta = e.inserted - e.removed
+        if e.at + e.removed <= start {
+            a.range.location += delta
+        } else if e.at >= end {
+            // after it: nothing moves
+        } else {
+            a.touched = true
+            let from = min(start, e.at)
+            let to = max(end + delta, e.at + e.inserted)
+            a.range = NSRange(location: from, length: max(0, to - from))
+        }
+        return a
+    }
+
+    private func scheduleSave() {
+        saveTask?.cancel()
+        let delay = saveDelay
+        saveTask = Task { [weak self] in
+            if delay > 0 { try? await Task.sleep(for: .seconds(delay)) }
+            guard !Task.isCancelled else { return }
+            await self?.save()
+        }
+    }
+
+    /// Save now whatever is waiting.
+    func flush() async {
+        saveTask?.cancel()
+        await save()
+    }
+
+    private func save() async {
+        guard dirty, !saving, conflict == nil, loaded else { return }
+        saving = true
+        defer { saving = false }
+        let change = PieceChange(baseVersion: version, text: textDirty ? text : nil, title: pendingTitle, prompt: pendingPrompt)
+        let sentText = text
+        do {
+            switch try await service.putPiece(id: id, change) {
+            case .stored(let p):
+                version = p.version
+                // What was typed while the save was out goes with the next.
+                if text == sentText { textDirty = false }
+                if pendingTitle == change.title { pendingTitle = nil }
+                if pendingPrompt == change.prompt { pendingPrompt = nil }
+                error = nil
+            case .conflict(let server):
+                conflict = server
+            }
+        } catch {
+            self.error = "Not saved yet: \(error.localizedDescription). It is kept here and goes up on the next save."
+        }
+    }
+
+    /// Both devices changed the piece. Keeping this device's copy saves it
+    /// over the other's; taking the other's first keeps this one as a
+    /// marked revision, so neither is lost.
+    func resolve(keepMine: Bool) async {
+        guard let server = conflict else { return }
+        conflict = nil
+        version = server.version
+        if keepMine {
+            textDirty = true
+            await save()
+            return
+        }
+        let mine = text
+        do {
+            if case .stored(let p) = try await service.putPiece(id: id, PieceChange(baseVersion: version, text: mine)) {
+                version = p.version
+                let kept = try await service.markRevision(id: id, note: "This device's copy, set aside for the other's")
+                revisions.append(kept)
+                if case .stored(let back) = try await service.putPiece(id: id, PieceChange(baseVersion: version, text: server.text)) {
+                    adopt(back)
+                }
+            }
+            textDirty = false
+            error = nil
+        } catch {
+            self.error = "The other copy could not be taken: \(error.localizedDescription)"
+        }
+    }
+
+    // MARK: - Passes
+
+    var running: Bool { runs.contains(where: \.running) }
+
+    var run: PieceRun? {
+        if let id = shownRun, let r = runs.first(where: { $0.id == id }) { return r }
+        return runs.first
+    }
+
+    /// The shown run's findings the writer has not dismissed.
+    var findings: [Finding] { run?.findings.filter { !$0.isDismissed } ?? [] }
+
+    func located(_ finding: String) -> NSRange? {
+        guard findings.contains(where: { $0.id == finding }), let a = anchors[finding], !a.touched else { return nil }
+        return a.range
+    }
+
+    /// The writer has rewritten its words, or they are gone.
+    func dealtWith(_ finding: String) -> Bool {
+        guard let f = run?.findings.first(where: { $0.id == finding }), !f.quote.isEmpty else { return false }
+        return anchors[finding]?.touched ?? true
+    }
+
+    /// Find the shown run's findings in the text as it is now.
+    func anchor() async {
+        guard let r = run else {
+            anchors = [:]
+            return
+        }
+        var base = revisionTexts[r.revision]
+        if base == nil, let t = await revisionText(r.revision) {
+            revisionTexts[r.revision] = t
+            base = t
+        }
+        // Without the revision the best guess is the text as it stands.
+        let from = base ?? text
+        let mapping = from == text ? nil : FindingLocator.mapping(from: from, to: text)
+        var out: [String: Anchor] = [:]
+        for f in r.findings {
+            guard let at = FindingLocator.range(of: f, in: from) else { continue }
+            if let m = mapping {
+                let (range, touched) = m.map(at)
+                out[f.id] = Anchor(range: range, touched: touched)
+            } else {
+                out[f.id] = Anchor(range: at, touched: false)
+            }
+        }
+        anchors = out
+    }
+
+    /// The text saved first, so the pass reads what is on the screen.
+    func runPass(_ pass: String) async {
+        await flush()
+        guard conflict == nil else {
+            error = "Settle which copy to keep before running a pass."
+            return
+        }
+        do {
+            let r = try await service.startRun(id: id, pass: pass)
+            runs.insert(r, at: 0)
+            shownRun = r.id
+            selected = nil
+            anchors = [:]
+            error = nil
+            await poll(r.id)
+        } catch {
+            self.error = "The pass could not start: \(error.localizedDescription)"
+        }
+    }
+
+    private func poll(_ run: String) async {
+        while runs.first(where: { $0.id == run })?.running == true {
+            if pollEvery > 0 { try? await Task.sleep(for: .seconds(pollEvery)) }
+            guard !Task.isCancelled else { return }
+            guard let r = try? await service.run(id: id, run: run) else { continue }
+            replace(r)
+        }
+        if self.run?.id == run {
+            await anchor()
+            if selected == nil { selected = findings.first?.id }
+        }
+    }
+
+    private func replace(_ r: PieceRun) {
+        if let i = runs.firstIndex(where: { $0.id == r.id }) { runs[i] = r }
+    }
+
+    func show(run: String) async {
+        shownRun = run
+        await anchor()
+        selected = findings.first?.id
+    }
+
+    func select(_ finding: String?) { selected = finding }
+
+    func next() { step(1) }
+    func previous() { step(-1) }
+
+    private func step(_ by: Int) {
+        let list = findings
+        guard !list.isEmpty else { return }
+        guard let cur = selected, let i = list.firstIndex(where: { $0.id == cur }) else {
+            selected = (by > 0 ? list.first : list.last)?.id
+            return
+        }
+        selected = list[(i + by + list.count) % list.count].id
+    }
+
+    func dismiss(_ finding: String) async {
+        guard let r = run else { return }
+        let list = findings
+        if selected == finding, let i = list.firstIndex(where: { $0.id == finding }) {
+            selected = list.count > 1 ? list[(i + 1) % list.count].id : nil
+        }
+        do {
+            replace(try await service.setDismissed(id: id, run: r.id, finding: finding, dismissed: true))
+        } catch {
+            self.error = "That could not be dismissed: \(error.localizedDescription)"
+        }
+    }
+
+    // MARK: - Revisions and comparison
+
+    func markRevision(note: String) async {
+        await flush()
+        do {
+            let r = try await service.markRevision(id: id, note: note)
+            revisions.removeAll { $0.n == r.n }
+            revisions.append(r)
+            error = nil
+        } catch {
+            self.error = "The revision could not be marked: \(error.localizedDescription)"
+        }
+    }
+
+    func revisionText(_ n: Int) async -> String? {
+        try? await service.revision(id: id, n: n).text
+    }
+
+    /// What a comparison starts from for a finding: before, the sentence
+    /// it was in when the pass read it; after, the words selected, or the
+    /// sentence it is in now.
+    func beforeAndAfter(_ finding: String?) -> (before: String, after: String) {
+        var after = selectedText
+        guard let finding, let r = run, let f = r.findings.first(where: { $0.id == finding }) else { return ("", after) }
+        var before = f.quote
+        if let base = revisionTexts[r.revision], let at = FindingLocator.range(of: f, in: base) {
+            before = FindingLocator.sentence(around: at, in: base)
+        }
+        if after.isEmpty, let a = anchors[finding] {
+            after = FindingLocator.sentence(around: a.range, in: text)
+        }
+        return (before, after)
+    }
+
+    var words: Int {
+        var n = 0
+        text.enumerateSubstrings(in: text.startIndex..., options: [.byWords, .substringNotRequired]) { _, _, _, _ in n += 1 }
+        return n
+    }
+
+    var selectedText: String {
+        let s = text as NSString
+        guard selection.length > 0, NSMaxRange(selection) <= s.length else { return "" }
+        return s.substring(with: selection)
+    }
+
+    func compare(before: String, after: String) async {
+        comparing = true
+        defer { comparing = false }
+        do {
+            verdict = try await service.compare(piece: id, a: before, b: after)
+            error = nil
+        } catch {
+            self.error = "No comparison: \(error.localizedDescription)"
+        }
+    }
+
+    func reloadPasses() async {
+        if let set = try? await service.writingSettings() { passes = set.passes }
+    }
+}
