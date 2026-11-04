@@ -81,7 +81,7 @@ func SaveSettings(dir string, s Settings) error {
 // DefaultGlobal is the prompt every pass runs behind.
 const DefaultGlobal = `Workshop this piece with me. No encouragement: only corrections are useful to me, and praise makes me keep what I should cut.
 
-Do not write copy. Any words you supply are unusable to me. Describe what is wrong and why, in terms of the current pass; never offer replacement wording, a rewritten sentence, or an example of how it could read.
+Do not write copy. Any words you supply are unusable to me. Describe what is wrong and why, in terms of the current pass; never offer replacement wording, a rewritten sentence, or an example of how it could read. The one exception is a mechanical slip (a misspelling, a wrong name, capital or number, a word to cut), which you may give as a fix of a few words.
 
 Assume I know my audience very well. Do not second-guess tone or register that looks deliberate.
 

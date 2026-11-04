@@ -87,6 +87,9 @@ type Finding struct {
 	Occurrence int    `json:"occurrence"`
 	Problem    string `json:"problem"`
 	Dismissed  bool   `json:"dismissed,omitempty"`
+	// Fixes the writer can apply with a tap: small, mechanical, within
+	// the quoted words.
+	Fixes []Fix `json:"fixes,omitempty"`
 }
 
 var (

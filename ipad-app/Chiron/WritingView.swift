@@ -365,6 +365,25 @@ struct FindingRow: View {
                 .font(Typography.sans(14, relativeTo: .callout))
                 .foregroundStyle(dealt ? .secondary : .primary)
                 .textSelection(.enabled)
+            if let fixes = finding.fixes, !fixes.isEmpty, !dealt {
+                HStack(alignment: .firstTextBaseline) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        ForEach(Array(fixes.enumerated()), id: \.offset) { _, x in
+                            Text("\(x.from.trimmingCharacters(in: .whitespaces)) → \(x.to.isEmpty ? "(cut)" : x.to)")
+                                .font(Typography.sans(13, weight: .semibold, relativeTo: .caption))
+                        }
+                    }
+                    Spacer()
+                    Button("Apply") { piece.applyFix(finding.id) }
+                        .buttonStyle(.borderedProminent).controlSize(.small)
+                        .disabled(!piece.canFix(finding.id))
+                        .accessibilityIdentifier("apply-\(finding.id)")
+                }
+            }
+            if let last = piece.lastFix, last.finding == finding.id, piece.text == last.after {
+                Button("Undo the fix") { Task { await piece.undoFix() } }
+                    .buttonStyle(.bordered).controlSize(.small)
+            }
             if on {
                 HStack {
                     Button("Compare blind") { piece.compareShown = true }

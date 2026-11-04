@@ -13,6 +13,39 @@ import (
 type RawFinding struct {
 	Quote   string `json:"quote"`
 	Problem string `json:"problem"`
+	Fixes   []Fix  `json:"fixes,omitempty"`
+}
+
+// A Fix turns a few of a finding's words into a few others: a misspelt
+// name, a capital, a number, a word to cut. It is applied only when the
+// writer says so.
+type Fix struct {
+	From string `json:"from"`
+	To   string `json:"to"`
+}
+
+// MaxFixWords bounds both sides of a fix, and a fix adds at most two
+// words to what it replaces. Past that, a change is rephrasing, and the
+// writer does that.
+const MaxFixWords = 5
+
+// CheckFixes keeps the fixes that are small, change something, and act on
+// words the quote holds. When source is given (a review's comment), a fix
+// must use the source's own words.
+func CheckFixes(quote string, fixes []Fix, source string) []Fix {
+	var out []Fix
+	for _, f := range fixes {
+		switch {
+		case f.From == "" || f.From == f.To || !strings.Contains(quote, f.From):
+		case strings.ContainsAny(f.To, "\n\r"):
+		case len(strings.Fields(f.From)) > MaxFixWords || len(strings.Fields(f.To)) > MaxFixWords,
+			len(strings.Fields(f.To)) > len(strings.Fields(f.From))+2:
+		case source != "" && f.To != "" && !strings.Contains(strings.ToLower(source), strings.ToLower(f.To)):
+		default:
+			out = append(out, f)
+		}
+	}
+	return out
 }
 
 // Struck stands where a pass offered wording of its own.
@@ -123,7 +156,8 @@ func Anchor(draft string, raw []RawFinding) (out []Finding, dropped int) {
 		a := matches[k]
 		from, to := norm.start[a], norm.end[a+len(nq)-1]
 		q := draft[from:to]
-		out = append(out, Finding{Quote: q, Occurrence: occurrencesBefore(draft, q, from), Problem: problem})
+		out = append(out, Finding{Quote: q, Occurrence: occurrencesBefore(draft, q, from), Problem: problem,
+			Fixes: CheckFixes(q, r.Fixes, "")})
 	}
 	for i := range out {
 		out[i].ID = fmt.Sprintf("f%d", i+1)

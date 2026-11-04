@@ -369,6 +369,41 @@ final class PieceSession: ObservableObject, Identifiable {
         }
     }
 
+    // MARK: - Fixes
+
+    /// The text before and after the last fix applied, for its undo.
+    @Published private(set) var lastFix: (finding: String, before: String, after: String)?
+
+    /// A finding's fixes can be applied while its words are untouched.
+    func canFix(_ finding: String) -> Bool {
+        guard let f = findings.first(where: { $0.id == finding }), let fixes = f.fixes, !fixes.isEmpty else { return false }
+        return located(finding) != nil
+    }
+
+    /// Apply a finding's fixes to its words, and only its words.
+    func applyFix(_ finding: String) {
+        guard let f = findings.first(where: { $0.id == finding }), let fixes = f.fixes,
+              let r = located(finding) else { return }
+        let s = text as NSString
+        var words = s.substring(with: r)
+        for x in fixes {
+            if let at = words.range(of: x.from) { words.replaceSubrange(at, with: x.to) }
+        }
+        let before = text
+        edit(s.replacingCharacters(in: r, with: words))
+        lastFix = (finding, before, text)
+    }
+
+    /// Put the words back, while nothing else has changed since.
+    func undoFix() async {
+        guard let f = lastFix, text == f.after else { return }
+        lastFix = nil
+        edit(f.before)
+        // Carried edit by edit, the finding was touched; found afresh from
+        // its revision, it is where it was.
+        await anchor()
+    }
+
     // MARK: - Revisions and comparison
 
     func markRevision(note: String) async {

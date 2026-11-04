@@ -23,8 +23,8 @@ func (c *workshopChain) Structured(role, system, user string, schema map[string]
 func (workshopChain) Status() llm.Status { return llm.Status{Connected: true} }
 
 // A pass runs behind the writer's global prompt, with the piece's own
-// prompt, the pass and the draft. Its answer has room for a quote and a
-// problem and nothing else, and wording it offers is struck.
+// prompt, the pass and the draft. Its answer has room for a quote, a
+// problem and small checked fixes, and wording it offers is struck.
 func TestAPassSeesItsPromptsAndCannotOfferWording(t *testing.T) {
 	draft := "It is really fast. The decision was made to ship."
 	c := &workshopChain{reply: map[string]any{"findings": []map[string]any{
@@ -47,8 +47,8 @@ func TestAPassSeesItsPromptsAndCannotOfferWording(t *testing.T) {
 	}
 	item := c.schema["properties"].(map[string]any)["findings"].(map[string]any)["items"].(map[string]any)
 	props := item["properties"].(map[string]any)
-	if len(props) != 2 || props["quote"] == nil || props["problem"] == nil {
-		t.Fatalf("a finding is a quote and a problem, nothing else: %v", props)
+	if len(props) != 3 || props["quote"] == nil || props["problem"] == nil || props["fixes"] == nil {
+		t.Fatalf("a finding is a quote, a problem and small fixes, nothing else: %v", props)
 	}
 	if len(got.Findings) != 2 || got.Dropped != 1 {
 		t.Fatalf("findings %+v dropped %d", got.Findings, got.Dropped)
@@ -115,8 +115,8 @@ func TestAReviewIsPinnedButNotReworded(t *testing.T) {
 		t.Fatalf("a pin the draft lacks falls back to the line: %+v", got[2])
 	}
 	props := c.schema["properties"].(map[string]any)["pins"].(map[string]any)["items"].(map[string]any)["properties"].(map[string]any)
-	if len(props) != 2 || props["comment"] == nil || props["quote"] == nil {
-		t.Fatalf("a pin is a comment number and a quote: %v", props)
+	if len(props) != 3 || props["comment"] == nil || props["quote"] == nil || props["fixes"] == nil {
+		t.Fatalf("a pin is a comment number, a quote and the comment's own fixes, with no room for the comment's text: %v", props)
 	}
 	if !strings.Contains(c.user, "1. Error: the slowness") || !strings.Contains(c.user, draft) {
 		t.Fatalf("the call numbers the comments and carries the draft:\n%s", c.user)
@@ -168,5 +168,43 @@ func TestNotesPastTheBudgetAreCut(t *testing.T) {
 		writing.Note{Title: "A", Kind: writing.NoteSource, Text: big}, writing.Note{Title: "B", Kind: writing.NoteSource, Text: "late"})
 	if len(c.user) > NotesBudget+20000 || !strings.Contains(c.user, "cut") {
 		t.Fatalf("budget: %d bytes", len(c.user))
+	}
+}
+
+// A pass may offer a fix for a mechanical slip; the fix's own words are
+// not struck from the problem, but anything else offered still is.
+func TestAPassMayOfferASmallFix(t *testing.T) {
+	draft := "We used Hasicorp's Vault. It was really slow."
+	c := &workshopChain{reply: map[string]any{"findings": []map[string]any{
+		{"quote": "Hasicorp's Vault", "problem": `"Hasicorp" is misspelt; the name is "HashiCorp".`, "fixes": []map[string]any{{"from": "Hasicorp", "to": "HashiCorp"}}},
+		{"quote": "really slow", "problem": `filler; say "glacial" instead`, "fixes": []map[string]any{{"from": "really slow", "to": "slower than anything we had ever run in production"}}},
+	}}}
+	got, _ := RunPass(c, writing.Settings{Global: "G"}, writing.Pass{Name: "Sanding", Prompt: "p"}, "", draft)
+	if len(got.Findings[0].Fixes) != 1 || strings.Contains(got.Findings[0].Problem, writing.Struck) {
+		t.Fatalf("the fix and its words stay: %+v", got.Findings[0])
+	}
+	if len(got.Findings[1].Fixes) != 0 || !strings.Contains(got.Findings[1].Problem, writing.Struck) {
+		t.Fatalf("a rephrasing is no fix, and offered wording is struck: %+v", got.Findings[1])
+	}
+	item := c.schema["properties"].(map[string]any)["findings"].(map[string]any)["items"].(map[string]any)["properties"].(map[string]any)
+	if item["fixes"] == nil {
+		t.Fatalf("the schema has room for fixes: %v", item)
+	}
+}
+
+// A review's fix comes from the comment; the model may only point at it.
+func TestAReviewsFixIsTheReviewersOwn(t *testing.T) {
+	draft := "We used Hasicorp's Vault and Cyberark."
+	review := "- \"Hasicorp\" should be HashiCorp, and \"Cyberark\" is styled CyberArk."
+	c := &workshopChain{reply: map[string]any{"pins": []map[string]any{
+		{"comment": 1, "quote": "We used Hasicorp's Vault and Cyberark.", "fixes": []map[string]any{
+			{"from": "Hasicorp", "to": "HashiCorp"}, {"from": "Cyberark", "to": "CyberArk"}, {"from": "Vault", "to": "OpenBao"}}},
+	}}}
+	got, err := PinReview(c, draft, review)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || len(got[0].Fixes) != 2 {
+		t.Fatalf("the reviewer's two fixes, not the model's third: %+v", got)
 	}
 }

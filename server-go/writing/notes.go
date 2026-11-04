@@ -135,18 +135,29 @@ func ReviewFindings(draft, review string) []Finding {
 	return PinComments(draft, ReviewComments(review), nil)
 }
 
+// A Pin is where a comment points in the draft, and any fix the comment
+// itself states.
+type Pin struct {
+	Quote string
+	Fixes []Fix
+}
+
 // PinComments makes findings of a review's comments, in the reviewer's
 // words. A comment is pinned to the quote given for it by number (from
-// one) when the draft holds that quote; otherwise to the first phrase it
+// one) when the draft holds that quote, with the fixes the comment
+// states; otherwise to the first phrase it
 // quotes that the draft holds, or the opening of the line its heading
 // named, or the piece as a whole.
-func PinComments(draft string, comments []Comment, quotes map[int]string) []Finding {
+func PinComments(draft string, comments []Comment, pins map[int]Pin) []Finding {
 	norm := strings.ToLower(normalize(draft).s)
 	var raw []RawFinding
 	for i, c := range comments {
 		q := ""
-		if given := normQuote(quotes[i+1]); given != "" && strings.Contains(norm, strings.ToLower(given)) {
-			q = quotes[i+1]
+		var fixes []Fix
+		if given := normQuote(pins[i+1].Quote); given != "" && strings.Contains(norm, strings.ToLower(given)) {
+			q = pins[i+1].Quote
+			// A fix is the reviewer's, stated in the comment, or none.
+			fixes = CheckFixes(q, pins[i+1].Fixes, c.Text)
 		}
 		if q == "" {
 			q = pin(draft, c.Text)
@@ -154,7 +165,7 @@ func PinComments(draft string, comments []Comment, quotes map[int]string) []Find
 		if q == "" && c.Line > 0 {
 			q = lineOpening(draft, c.Line)
 		}
-		raw = append(raw, RawFinding{Quote: q, Problem: c.Text})
+		raw = append(raw, RawFinding{Quote: q, Problem: c.Text, Fixes: fixes})
 	}
 	found, _ := Anchor(draft, raw)
 	return found

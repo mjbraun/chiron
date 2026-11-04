@@ -302,6 +302,41 @@ final class WritingTests: XCTestCase {
         XCTAssertEqual(s.revisions.first?.note, "after the workshop")
     }
 
+    // MARK: - Fixes
+
+    /// A fix changes the finding's own words and nothing else, marks it
+    /// dealt with, and can be undone.
+    func testAFixIsAppliedToItsWordsAndUndone() async {
+        let w = FakeWriter()
+        w.findings = { _ in [
+            Finding(id: "f1", quote: "Hasicorp's Vault", occurrence: 0, problem: "misspelt",
+                    fixes: [.init(from: "Hasicorp", to: "HashiCorp")]),
+            Finding(id: "f2", quote: "really ", occurrence: 0, problem: "filler", fixes: [.init(from: "really ", to: "")]),
+            Finding(id: "f3", quote: "slow", occurrence: 0, problem: "vague"),
+        ] }
+        let s = await session(w)
+        s.edit("Hasicorp in the name, then Hasicorp's Vault was really slow.")
+        await s.runPass("sanding")
+        XCTAssertTrue(s.canFix("f1"))
+        XCTAssertFalse(s.canFix("f3"), "a finding without a fix has nothing to apply")
+
+        s.applyFix("f1")
+        XCTAssertEqual(s.text, "Hasicorp in the name, then HashiCorp's Vault was really slow.", "only the finding's own words change")
+        XCTAssertTrue(s.dealtWith("f1"))
+        XCTAssertFalse(s.canFix("f1"))
+        XCTAssertEqual(s.located("f2").map { (s.text as NSString).substring(with: $0) }, "really ", "the others stay on their words")
+
+        await s.undoFix()
+        XCTAssertEqual(s.text, "Hasicorp in the name, then Hasicorp's Vault was really slow.")
+        XCTAssertFalse(s.dealtWith("f1"), "undone, the finding is back on its words")
+        XCTAssertTrue(s.canFix("f1"))
+
+        s.applyFix("f2")
+        XCTAssertEqual(s.text, "Hasicorp in the name, then Hasicorp's Vault was slow.", "a cut is a fix")
+        await s.flush()
+        XCTAssertEqual(w.piece.text, s.text, "a fix is saved like typing")
+    }
+
     // MARK: - Notes and reviews
 
     /// A pass that reads the notes keeps saying so through an edit of the

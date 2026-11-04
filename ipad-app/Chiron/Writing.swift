@@ -56,6 +56,19 @@ struct Finding: Codable, Equatable, Identifiable {
     let occurrence: Int
     let problem: String
     var dismissed: Bool?
+    /// Small mechanical fixes within the quoted words, applied only when
+    /// the writer taps Apply.
+    var fixes: [Fix]?
+
+    struct Fix: Codable, Equatable {
+        let from: String
+        let to: String
+    }
+
+    init(id: String, quote: String, occurrence: Int, problem: String, dismissed: Bool? = nil, fixes: [Fix]? = nil) {
+        self.id = id; self.quote = quote; self.occurrence = occurrence; self.problem = problem
+        self.dismissed = dismissed; self.fixes = fixes
+    }
 
     var isDismissed: Bool { dismissed ?? false }
 }

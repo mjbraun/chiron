@@ -23,6 +23,12 @@ supplies wording and never praises.
   has a quote and a problem, and no field for replacement wording. Any
   quoted wording in a problem that is not in the draft is struck out on
   the server before it reaches the writer.
+- **Fixes, the one exception.** A mechanical slip (a misspelling, a
+  wrong name, capital or number, a word to cut) can come with a fix the
+  writer applies with a tap, and undoes. A fix acts on at most five of
+  the finding's own words and adds at most two; anything larger is
+  rephrasing, refused on the server. A review's fix must be the
+  reviewer's own words.
 - **Rule 2 likewise.** No field for strengths; the global prompt forbids
   encouragement.
 - **Revisions.** Every pass run keeps the text it read, so findings
