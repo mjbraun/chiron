@@ -1,0 +1,223 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+)
+
+// The writing side from a shell: bring a piece begun elsewhere in, with
+// what it was written from, and file what goes with it on a shelf.
+
+const writeUsage = `  chiron write new -title T [-file F] [-prompt P]
+                                       a piece of writing; -file is its draft so far
+  chiron write note ID -title T [-kind K] -file F
+                                       keep a note beside the draft; K is notes,
+                                       source, draft or review
+  chiron write review ID -name N -file F
+                                       a review someone gave, pinned to the draft
+  chiron write show ID                 the piece, its notes and its runs
+  chiron pdf FILE [-title T]           put a PDF in the library
+  chiron shelve ID -shelf NAME         file a row on a shelf, made if need be
+`
+
+func (c *client) write(args []string) (string, error) {
+	if len(args) == 0 {
+		return "", fmt.Errorf("%w: write needs new, note, review or show", errUsage)
+	}
+	switch args[0] {
+	case "new":
+		return c.writeNew(args[1:])
+	case "note":
+		return c.writeNote(args[1:])
+	case "review":
+		return c.writeReview(args[1:])
+	case "show":
+		if len(args) < 2 {
+			return "", fmt.Errorf("%w: write show needs a piece id", errUsage)
+		}
+		var out json.RawMessage
+		if err := c.call("GET", "/pieces/"+args[1], nil, &out); err != nil {
+			return "", err
+		}
+		return pretty(out), nil
+	default:
+		return "", fmt.Errorf("%w: unknown write command %q", errUsage, args[0])
+	}
+}
+
+func (c *client) writeNew(args []string) (string, error) {
+	fs := flags("write new", args)
+	title := fs.String("title", "", "the piece's title")
+	file := fs.String("file", "", "its draft so far")
+	prompt := fs.String("prompt", "", "who it is for and what it must land")
+	if err := fs.Parse(args); err != nil {
+		return "", fmt.Errorf("%w: %v", errUsage, err)
+	}
+	if *title == "" {
+		return "", fmt.Errorf("%w: write new needs -title", errUsage)
+	}
+	var p struct {
+		ID      string `json:"id"`
+		Version int    `json:"version"`
+	}
+	if err := c.call("POST", "/pieces", map[string]string{"title": *title}, &p); err != nil {
+		return "", err
+	}
+	change := map[string]any{"base_version": p.Version}
+	if *file != "" {
+		b, err := os.ReadFile(*file)
+		if err != nil {
+			return "", err
+		}
+		change["text"] = string(b)
+	}
+	if *prompt != "" {
+		change["prompt"] = *prompt
+	}
+	var out json.RawMessage
+	if len(change) > 1 {
+		if err := c.call("PUT", "/pieces/"+p.ID, change, &out); err != nil {
+			return "", err
+		}
+	} else if err := c.call("GET", "/pieces/"+p.ID, nil, &out); err != nil {
+		return "", err
+	}
+	return pretty(out), nil
+}
+
+func (c *client) writeNote(args []string) (string, error) {
+	fs := flags("write note", args)
+	title := fs.String("title", "", "what the note is")
+	kind := fs.String("kind", "notes", "notes, source, draft or review")
+	file := fs.String("file", "", "the note's text")
+	id, err := idOf(fs, args)
+	if err != nil {
+		return "", err
+	}
+	if *title == "" || *file == "" {
+		return "", fmt.Errorf("%w: write note needs -title and -file", errUsage)
+	}
+	b, err := os.ReadFile(*file)
+	if err != nil {
+		return "", err
+	}
+	var out json.RawMessage
+	if err := c.call("POST", "/pieces/"+id+"/notes", map[string]string{"title": *title, "kind": *kind, "text": string(b)}, &out); err != nil {
+		return "", err
+	}
+	return pretty(out), nil
+}
+
+func (c *client) writeReview(args []string) (string, error) {
+	fs := flags("write review", args)
+	name := fs.String("name", "Review", "whose review, or what kind")
+	file := fs.String("file", "", "the review as given")
+	id, err := idOf(fs, args)
+	if err != nil {
+		return "", err
+	}
+	if *file == "" {
+		return "", fmt.Errorf("%w: write review needs -file", errUsage)
+	}
+	b, err := os.ReadFile(*file)
+	if err != nil {
+		return "", err
+	}
+	var out json.RawMessage
+	if err := c.call("POST", "/pieces/"+id+"/reviews", map[string]string{"name": *name, "text": string(b)}, &out); err != nil {
+		return "", err
+	}
+	return pretty(out), nil
+}
+
+var pdfPage = regexp.MustCompile(`/Type\s*/Page[^s]`)
+
+// pdf uploads a PDF to the library. The page count is read from the file
+// itself, near enough for the row's "n pages".
+func (c *client) pdf(args []string) (string, error) {
+	if len(args) == 0 || strings.HasPrefix(args[0], "-") {
+		return "", fmt.Errorf("%w: pdf needs a file", errUsage)
+	}
+	path := args[0]
+	fs := flags("pdf", args)
+	title := fs.String("title", "", "the row's title; the file's name when empty")
+	if err := fs.Parse(args[1:]); err != nil {
+		return "", fmt.Errorf("%w: %v", errUsage, err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return "", err
+	}
+	if *title == "" {
+		*title = strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
+	}
+	pages := len(pdfPage.FindAll(data, -1))
+	q := url.Values{"title": {*title}, "pages": {fmt.Sprint(pages)}}
+	req, err := http.NewRequest("POST", c.url+"/documents?"+q.Encode(), bytes.NewReader(data))
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Authorization", "Bearer "+c.key)
+	req.Header.Set("Content-Type", "application/pdf")
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusOK {
+		return "", &apiError{status: resp.StatusCode, detail: strings.TrimSpace(string(body))}
+	}
+	var out json.RawMessage = body
+	return pretty(out), nil
+}
+
+// shelve files a row on the shelf of that name, making the shelf first
+// when there is none.
+func (c *client) shelve(args []string) (string, error) {
+	fs := flags("shelve", args)
+	name := fs.String("shelf", "", "the shelf's name")
+	id, err := idOf(fs, args)
+	if err != nil {
+		return "", err
+	}
+	if *name == "" {
+		return "", fmt.Errorf("%w: shelve needs -shelf", errUsage)
+	}
+	var list struct {
+		Shelves []struct {
+			ID   string `json:"id"`
+			Name string `json:"name"`
+		} `json:"shelves"`
+	}
+	if err := c.call("GET", "/shelves", nil, &list); err != nil {
+		return "", err
+	}
+	shelf := ""
+	for _, s := range list.Shelves {
+		if s.Name == *name {
+			shelf = s.ID
+		}
+	}
+	if shelf == "" {
+		var made struct {
+			ID string `json:"id"`
+		}
+		if err := c.call("POST", "/shelves", map[string]string{"name": *name}, &made); err != nil {
+			return "", err
+		}
+		shelf = made.ID
+	}
+	if err := c.call("PUT", "/subjects/"+id+"/shelf", map[string]string{"shelf": shelf}, nil); err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("%s is on %q (%s)\n", id, *name, shelf), nil
+}

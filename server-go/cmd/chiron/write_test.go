@@ -1,0 +1,132 @@
+package main
+
+import (
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// The requests the write commands make, against a server that answers
+// as the book server does.
+type writeFake struct {
+	seen    []string
+	bodies  map[string]map[string]any
+	raw     map[string][]byte
+	shelves []map[string]string
+}
+
+func (f *writeFake) serve(w http.ResponseWriter, r *http.Request) {
+	key := r.Method + " " + r.URL.Path
+	f.seen = append(f.seen, key)
+	data, _ := io.ReadAll(r.Body)
+	if r.Header.Get("Content-Type") == "application/json" {
+		var b map[string]any
+		json.Unmarshal(data, &b)
+		f.bodies[key] = b
+	} else {
+		f.raw[r.URL.RequestURI()] = data
+	}
+	enc := json.NewEncoder(w)
+	switch {
+	case key == "POST /pieces":
+		enc.Encode(map[string]any{"id": "piece-0000abcd", "title": "petsem", "version": 1})
+	case key == "PUT /pieces/piece-0000abcd", key == "GET /pieces/piece-0000abcd":
+		enc.Encode(map[string]any{"id": "piece-0000abcd", "version": 2})
+	case strings.HasSuffix(key, "/notes"), strings.HasSuffix(key, "/reviews"):
+		enc.Encode(map[string]any{"id": "x"})
+	case key == "POST /documents":
+		enc.Encode(map[string]any{"id": "doc-1"})
+	case key == "GET /shelves":
+		enc.Encode(map[string]any{"shelves": f.shelves})
+	case key == "POST /shelves":
+		enc.Encode(map[string]any{"id": "s-new"})
+	case strings.HasSuffix(key, "/shelf"):
+		enc.Encode(map[string]any{})
+	default:
+		w.WriteHeader(http.StatusNotFound)
+	}
+}
+
+func writeClient(t *testing.T) (*client, *writeFake) {
+	f := &writeFake{bodies: map[string]map[string]any{}, raw: map[string][]byte{}}
+	srv := httptest.NewServer(http.HandlerFunc(f.serve))
+	t.Cleanup(srv.Close)
+	return &client{url: srv.URL, key: "k", http: srv.Client()}, f
+}
+
+func file(t *testing.T, name, text string) string {
+	p := filepath.Join(t.TempDir(), name)
+	os.WriteFile(p, []byte(text), 0o644)
+	return p
+}
+
+func TestWriteNewMakesAPieceWithItsDraftAndPrompt(t *testing.T) {
+	c, f := writeClient(t)
+	draft := file(t, "blogpost.txt", "It's a hard time to be in infosec.")
+	if _, err := run(c, "write", []string{"new", "-title", "petsem", "-file", draft, "-prompt", "For engineers."}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if f.bodies["POST /pieces"]["title"] != "petsem" {
+		t.Fatalf("create: %v", f.bodies)
+	}
+	put := f.bodies["PUT /pieces/piece-0000abcd"]
+	if put["text"] != "It's a hard time to be in infosec." || put["prompt"] != "For engineers." || put["base_version"] != float64(1) {
+		t.Fatalf("the draft goes up at the new piece's version: %v", put)
+	}
+}
+
+func TestWriteNoteAndReviewSendTheFiles(t *testing.T) {
+	c, f := writeClient(t)
+	notes := file(t, "beats.txt", "* Vault was slow")
+	if _, err := run(c, "write", []string{"note", "piece-0000abcd", "-title", "Beats", "-kind", "notes", "-file", notes}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if b := f.bodies["POST /pieces/piece-0000abcd/notes"]; b["title"] != "Beats" || b["text"] != "* Vault was slow" || b["kind"] != "notes" {
+		t.Fatalf("note: %v", b)
+	}
+	review := file(t, "review.txt", "- \"Hasicorp\" should be HashiCorp.")
+	if _, err := run(c, "write", []string{"review", "piece-0000abcd", "-name", "Accuracy", "-file", review}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if b := f.bodies["POST /pieces/piece-0000abcd/reviews"]; b["name"] != "Accuracy" || !strings.Contains(b["text"].(string), "HashiCorp") {
+		t.Fatalf("review: %v", b)
+	}
+}
+
+func TestPDFGoesUpWithItsPageCount(t *testing.T) {
+	c, f := writeClient(t)
+	pdf := file(t, "bis-box-b.pdf", "%PDF-1.4\n1 0 obj << /Type /Pages >> endobj\n2 0 obj << /Type /Page >> endobj\n3 0 obj << /Type/Page >> endobj\n%%EOF")
+	if _, err := run(c, "pdf", []string{pdf}, nil); err != nil {
+		t.Fatal(err)
+	}
+	for uri, body := range f.raw {
+		if strings.HasPrefix(uri, "/documents?") {
+			if !strings.Contains(uri, "pages=2") || !strings.Contains(uri, "title=bis-box-b") || !strings.HasPrefix(string(body), "%PDF") {
+				t.Fatalf("upload %s", uri)
+			}
+			return
+		}
+	}
+	t.Fatalf("no upload: %v", f.seen)
+}
+
+func TestShelveMakesTheShelfOnlyWhenThereIsNone(t *testing.T) {
+	c, f := writeClient(t)
+	if _, err := run(c, "shelve", []string{"piece-0000abcd", "-shelf", "petsem"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if f.bodies["POST /shelves"]["name"] != "petsem" || f.bodies["PUT /subjects/piece-0000abcd/shelf"]["shelf"] != "s-new" {
+		t.Fatalf("made and filed: %v", f.bodies)
+	}
+	c, f = writeClient(t)
+	f.shelves = []map[string]string{{"id": "s-1", "name": "petsem"}}
+	run(c, "shelve", []string{"doc-1", "-shelf", "petsem"}, nil)
+	if _, made := f.bodies["POST /shelves"]; made || f.bodies["PUT /subjects/doc-1/shelf"]["shelf"] != "s-1" {
+		t.Fatalf("filed on the one there: %v", f.bodies)
+	}
+}

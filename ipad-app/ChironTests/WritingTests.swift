@@ -23,7 +23,7 @@ final class FakeWriter: WritingService {
         return piece
     }
     func piece(id: String) async throws -> PieceDetail {
-        PieceDetail(piece: piece, runs: runs.values.sorted { $0.startedAt > $1.startedAt }, revisions: revisions)
+        PieceDetail(piece: piece, runs: runs.values.sorted { $0.startedAt > $1.startedAt }, revisions: revisions, notes: notes)
     }
     func putPiece(id: String, _ change: PieceChange) async throws -> PiecePut {
         if failPuts { throw URLError(.cannotConnectToHost) }
@@ -77,6 +77,29 @@ final class FakeWriter: WritingService {
             return f
         }
         runs[run] = r
+        return r
+    }
+    var notes: [PieceNote] = []
+    var noteTexts: [String: String] = [:]
+    func addNote(id: String, title: String, kind: String, text: String) async throws -> PieceNote {
+        let n = PieceNote(id: "note-\(notes.count + 1)", title: title, kind: kind, size: text.utf8.count)
+        notes.append(n)
+        noteTexts[n.id] = text
+        return n
+    }
+    func note(id: String, note: String) async throws -> PieceNote {
+        var n = notes.first { $0.id == note }!
+        n.text = noteTexts[note]
+        return n
+    }
+    func deleteNote(id: String, note: String) async throws { notes.removeAll { $0.id == note } }
+    var reviews: [(String, String)] = []
+    func addReview(id: String, name: String, text: String) async throws -> PieceRun {
+        reviews.append((name, text))
+        _ = try await addNote(id: id, title: name, kind: "review", text: text)
+        var r = try await startRun(id: id, pass: "review")
+        r.source = "review"
+        runs[r.id] = r
         return r
     }
     func compare(piece: String, a: String, b: String) async throws -> CompareVerdict {
@@ -277,6 +300,36 @@ final class WritingTests: XCTestCase {
         await s.markRevision(note: "after the workshop")
         XCTAssertEqual(w.revisions.first?.text, "After the workshop.")
         XCTAssertEqual(s.revisions.first?.note, "after the workshop")
+    }
+
+    // MARK: - Notes and reviews
+
+    func testNotesAreKeptReadAndRemoved() async {
+        let w = FakeWriter()
+        let s = await session(w)
+        let kept = await s.addNote(title: "Beats", kind: "notes", text: "* Vault was slow")
+        XCTAssertTrue(kept)
+        XCTAssertEqual(s.notes.map(\.title), ["Beats"])
+        let text = await s.noteText(s.notes[0].id)
+        XCTAssertEqual(text, "* Vault was slow")
+        await s.deleteNote(s.notes[0].id)
+        XCTAssertTrue(s.notes.isEmpty)
+    }
+
+    /// A review is saved after the text, runs like a pass, and its whole
+    /// text is among the notes.
+    func testAReviewIsShownLikeAPassAndKeptAsANote() async {
+        let w = FakeWriter()
+        w.findings = { _ in [Finding(id: "f1", quote: "Hasicorp", occurrence: 0, problem: "\"Hasicorp\" should be HashiCorp.")] }
+        let s = await session(w)
+        s.edit("We used Hasicorp's Vault.")
+        await s.addReview(name: "Accuracy", text: "- \"Hasicorp\" should be HashiCorp.")
+        XCTAssertEqual(w.piece.text, "We used Hasicorp's Vault.", "the review reads what was typed")
+        XCTAssertEqual(w.reviews.first?.0, "Accuracy")
+        XCTAssertTrue(s.run?.isReview == true)
+        XCTAssertEqual(s.findings.map(\.id), ["f1"])
+        XCTAssertEqual(s.located("f1")?.location, 8)
+        XCTAssertEqual(s.notes.map(\.kind), ["review"])
     }
 
     // MARK: - In the library

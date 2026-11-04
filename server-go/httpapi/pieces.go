@@ -3,6 +3,7 @@ package httpapi
 import (
 	"encoding/json"
 	"errors"
+	"io"
 	"log"
 	"net/http"
 	"path/filepath"
@@ -81,7 +82,11 @@ func (s *Server) handlePieceGet(w http.ResponseWriter, r *http.Request) {
 	if revs == nil {
 		revs = []writing.Revision{}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"piece": p, "runs": runs, "revisions": revs})
+	notes := s.pieceStore().Notes(p.ID)
+	if notes == nil {
+		notes = []writing.Note{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"piece": p, "runs": runs, "revisions": revs, "notes": notes})
 }
 
 func (s *Server) handlePiecePut(w http.ResponseWriter, r *http.Request) {
@@ -312,3 +317,117 @@ func (s *Server) pieceRows() []pieceRow {
 }
 
 type pieceRow struct{ ID, Title, Shelf, UpdatedAt string }
+
+func (s *Server) handleNotes(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.piece(w, r)
+	if !ok {
+		return
+	}
+	notes := s.pieceStore().Notes(p.ID)
+	if notes == nil {
+		notes = []writing.Note{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"notes": notes})
+}
+
+func (s *Server) handleNoteAdd(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.piece(w, r)
+	if !ok {
+		return
+	}
+	var n writing.Note
+	if err := json.NewDecoder(io.LimitReader(r.Body, writing.MaxNoteBytes+4096)).Decode(&n); err != nil {
+		writeError(w, http.StatusBadRequest, "malformed request: %v", err)
+		return
+	}
+	added, err := s.pieceStore().AddNote(p.ID, n)
+	if err != nil {
+		writeError(w, http.StatusUnprocessableEntity, "%v", err)
+		return
+	}
+	added.Text = ""
+	writeJSON(w, http.StatusOK, added)
+}
+
+func (s *Server) handleNoteGet(w http.ResponseWriter, r *http.Request) {
+	n, err := s.pieceStore().Note(r.PathValue("id"), r.PathValue("note"))
+	if err != nil {
+		http.Error(w, "unknown note", http.StatusNotFound)
+		return
+	}
+	writeJSON(w, http.StatusOK, n)
+}
+
+func (s *Server) handleNoteDelete(w http.ResponseWriter, r *http.Request) {
+	if err := s.pieceStore().DeleteNote(r.PathValue("id"), r.PathValue("note")); err != nil {
+		http.Error(w, "unknown note", http.StatusNotFound)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"deleted": r.PathValue("note")})
+}
+
+// handleReview takes a review someone gave, pasted in. It is kept whole
+// as a note, and becomes a run like a pass: its comments in the
+// reviewer's words, each pinned to the words of the draft it is about.
+func (s *Server) handleReview(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.piece(w, r)
+	if !ok {
+		return
+	}
+	var req struct {
+		Name string `json:"name"`
+		Text string `json:"text"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, writing.MaxNoteBytes+4096)).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "malformed request: %v", err)
+		return
+	}
+	req.Name = strings.TrimSpace(req.Name)
+	if req.Name == "" {
+		req.Name = "Review"
+	}
+	if len(writing.ReviewComments(req.Text)) == 0 {
+		writeError(w, http.StatusUnprocessableEntity, "the review has no comments")
+		return
+	}
+	store := s.pieceStore()
+	note, err := store.AddNote(p.ID, writing.Note{Title: req.Name, Kind: writing.NoteReview, Text: req.Text})
+	if err != nil {
+		writeError(w, http.StatusUnprocessableEntity, "%v", err)
+		return
+	}
+	rev, err := store.Keep(p.ID, "", false)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "keep revision: %v", err)
+		return
+	}
+	run := &writing.Run{Pass: "review", PassName: req.Name, Revision: rev.N, Status: writing.RunRunning,
+		StartedAt: time.Now().UTC().Format(time.RFC3339), Source: "review", Note: note.ID}
+	if err := store.SaveRun(p.ID, run); err != nil {
+		writeError(w, http.StatusInternalServerError, "keep run: %v", err)
+		return
+	}
+	started := *run
+	s.passes.Add(1)
+	go func() {
+		defer s.passes.Done()
+		defer devagent.KeepAwake(s.Awake, "pass-"+run.ID, s.RenewEvery)()
+		rec := llm.Record(s.chain)
+		found, err := roles.PinReview(rec, rev.Text, req.Text)
+		if err != nil {
+			// Without a model the comments are still the reviewer's: they
+			// are pinned mechanically, by what they quote and by line.
+			log.Printf("review %s on %s: pinned without a model: %v", run.ID, p.ID, err)
+			found = writing.ReviewFindings(rev.Text, req.Text)
+		}
+		if calls := rec.Calls(); len(calls) > 0 && err == nil {
+			run.Generated = calls[0].Brief()
+		}
+		run.Status, run.Findings = writing.RunDone, found
+		run.FinishedAt = time.Now().UTC().Format(time.RFC3339)
+		if err := store.SaveRun(p.ID, run); err != nil {
+			log.Printf("review %s on %s: keep run: %v", run.ID, p.ID, err)
+		}
+	}()
+	writeJSON(w, http.StatusOK, started)
+}

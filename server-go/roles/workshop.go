@@ -126,3 +126,57 @@ func Compare(chain llm.Chain, about, a, b string, flip bool) (Verdict, error) {
 	}
 	return out, nil
 }
+
+var pinSchema = map[string]any{
+	"type": "object",
+	"properties": map[string]any{
+		"pins": map[string]any{
+			"type": "array",
+			"items": map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"comment": map[string]any{"type": "integer", "description": "the comment's number"},
+					"quote": map[string]any{"type": "string",
+						"description": "the draft's exact words the comment is about, copied character for character, at most a sentence; empty when it is about the piece as a whole"},
+				},
+				"required": []string{"comment", "quote"},
+			},
+		},
+	},
+	"required": []string{"pins"},
+}
+
+const pinSystem = `A reviewer's comments on a draft are below, numbered. For each comment, find the words in the draft it is about: the shortest passage, at most a sentence, that the comment addresses, copied exactly from the draft. A comment about the piece as a whole, or about something missing from it, gets an empty quote. Do not judge, summarise or reword the comments; only point at the draft.`
+
+// PinReview turns a review into findings: the review is split into its
+// comments mechanically, each kept in the reviewer's words, and the model
+// only says where in the draft each one points. A pin the draft does not
+// hold falls back to the mechanical one.
+func PinReview(chain llm.Chain, draft, review string) ([]writing.Finding, error) {
+	comments := writing.ReviewComments(review)
+	if len(comments) == 0 {
+		return nil, llm.Errorf("the review has no comments")
+	}
+	var list strings.Builder
+	for i, c := range comments {
+		fmt.Fprintf(&list, "%d. %s\n", i+1, c.Text)
+		if c.Line > 0 {
+			fmt.Fprintf(&list, "   (the reviewer's heading: line %d of the draft)\n", c.Line)
+		}
+	}
+	user := fmt.Sprintf("THE DRAFT:\n%s\n\nTHE COMMENTS:\n%s", draft, list.String())
+	var out struct {
+		Pins []struct {
+			Comment int    `json:"comment"`
+			Quote   string `json:"quote"`
+		} `json:"pins"`
+	}
+	if err := chain.Structured("editor", pinSystem, user, pinSchema, "pins", &out); err != nil {
+		return nil, err
+	}
+	quotes := map[int]string{}
+	for _, p := range out.Pins {
+		quotes[p.Comment] = p.Quote
+	}
+	return writing.PinComments(draft, comments, quotes), nil
+}

@@ -29,6 +29,9 @@ struct WritingView: View {
         .sheet(isPresented: $piece.compareShown) {
             CompareSheet(piece: piece)
         }
+        .sheet(isPresented: $piece.reviewShown) {
+            ReviewSheet(piece: piece)
+        }
         .sheet(isPresented: $piece.settingsShown, onDismiss: { Task { await piece.reloadPasses() } }) {
             WritingSettingsView(service: piece.service)
         }
@@ -47,6 +50,9 @@ struct WritingView: View {
                     ForEach(piece.passes) { p in
                         Button(p.name) { Task { await piece.runPass(p.id) } }
                     }
+                }
+                Button { piece.reviewShown = true } label: {
+                    Label("Add a review", systemImage: "text.bubble")
                 }
                 Button { piece.settingsShown = true } label: {
                     Label("Edit the passes and prompt", systemImage: "slider.horizontal.3")
@@ -229,6 +235,8 @@ struct PieceEditor: UIViewRepresentable {
 struct FindingsPanel: View {
     @ObservedObject var piece: PieceSession
     @State private var revisionShown: PieceRevision?
+    @State private var noteShown: PieceNote?
+    @State private var addingNote = false
 
     var body: some View {
         List {
@@ -242,7 +250,7 @@ struct FindingsPanel: View {
                 Section {
                     Picker("Pass", selection: Binding(get: { run.id }, set: { id in Task { await piece.show(run: id) } })) {
                         ForEach(piece.runs) { r in
-                            Text("\(r.passName) · \(stamp(r.startedAt))").tag(r.id)
+                            Text("\(r.passName)\(r.isReview ? " (review)" : "") · \(stamp(r.startedAt))").tag(r.id)
                         }
                     }
                     .accessibilityIdentifier("run-picker")
@@ -254,7 +262,7 @@ struct FindingsPanel: View {
                     } else if run.failed {
                         Text(run.error ?? "The pass failed.").font(.footnote).foregroundStyle(.red)
                     } else if piece.findings.isEmpty {
-                        Text("Nothing left from this pass.").foregroundStyle(.secondary)
+                        Text(run.isReview ? "Nothing left from this review." : "Nothing left from this pass.").foregroundStyle(.secondary)
                     }
                     ForEach(piece.findings) { f in
                         FindingRow(piece: piece, finding: f)
@@ -264,6 +272,30 @@ struct FindingsPanel: View {
                         Text("\(n) more quoted words the draft does not hold, and were left out.")
                     }
                 }
+            }
+            Section("Notes") {
+                ForEach(piece.notes) { n in
+                    Button {
+                        noteShown = n
+                    } label: {
+                        Label {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(n.title).lineLimit(2)
+                                Text("\(n.kind) · \(ByteCountFormatter.string(fromByteCount: Int64(n.size), countStyle: .file))")
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                        } icon: {
+                            Image(systemName: n.symbol)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("note-\(n.title)")
+                }
+                .onDelete { idx in
+                    let ids = idx.map { piece.notes[$0].id }
+                    Task { for id in ids { await piece.deleteNote(id) } }
+                }
+                Button { addingNote = true } label: { Label("Add a note", systemImage: "plus") }
             }
             if !piece.revisions.isEmpty {
                 Section("Revisions") {
@@ -291,6 +323,12 @@ struct FindingsPanel: View {
         .listStyle(.insetGrouped)
         .sheet(item: $revisionShown) { r in
             RevisionSheet(piece: piece, revision: r)
+        }
+        .sheet(item: $noteShown) { n in
+            NoteSheet(piece: piece, note: n)
+        }
+        .sheet(isPresented: $addingNote) {
+            AddNoteSheet(piece: piece)
         }
     }
 
@@ -470,6 +508,119 @@ struct CompareSheet: View {
 
 private extension String {
     var isBlank: Bool { trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+}
+
+/// A note, read beside the draft.
+struct NoteSheet: View {
+    @ObservedObject var piece: PieceSession
+    let note: PieceNote
+    @Environment(\.dismiss) private var dismiss
+    @State private var text: String?
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                if let text {
+                    SelectableText(text: text, font: Typography.uiSerif(16))
+                        .padding()
+                } else {
+                    ProgressView().padding()
+                }
+            }
+            .navigationTitle(note.title)
+            .toolbarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+            }
+            .task { text = await piece.noteText(note.id) ?? "The note could not be fetched." }
+        }
+    }
+}
+
+/// Keep something beside the draft: pasted beats, an outline, research.
+struct AddNoteSheet: View {
+    @ObservedObject var piece: PieceSession
+    @Environment(\.dismiss) private var dismiss
+    @State private var title = ""
+    @State private var kind = "notes"
+    @State private var text = ""
+    @State private var saving = false
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("Title", text: $title)
+                    Picker("Kind", selection: $kind) {
+                        ForEach(PieceNote.kinds, id: \.self) { Text($0).tag($0) }
+                    }
+                }
+                Section("Text") {
+                    TextEditor(text: $text).frame(minHeight: 240).font(Typography.serif(15))
+                        .accessibilityLabel("The note's text")
+                }
+            }
+            .navigationTitle("Add a note")
+            .toolbarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Keep") {
+                        saving = true
+                        Task {
+                            if await piece.addNote(title: title, kind: kind, text: text) { dismiss() }
+                            saving = false
+                        }
+                    }
+                    .disabled(saving || title.isBlank || text.isBlank)
+                }
+            }
+        }
+        .presentationSizing(.form)
+    }
+}
+
+/// A review someone gave, pasted in: a person in the workshop, or a model
+/// asked to check facts. Kept whole as a note; each comment, in the
+/// reviewer's words, is pinned to the words of the draft it is about.
+struct ReviewSheet: View {
+    @ObservedObject var piece: PieceSession
+    @Environment(\.dismiss) private var dismiss
+    @State private var name = ""
+    @State private var text = ""
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("Whose review, or what kind", text: $name)
+                        .accessibilityLabel("Review name")
+                }
+                Section {
+                    TextEditor(text: $text).frame(minHeight: 280).font(Typography.serif(15))
+                        .accessibilityLabel("The review")
+                } header: {
+                    Text("The review")
+                } footer: {
+                    Text("Each bullet or paragraph is one comment, kept as written. A comment that quotes the draft, or sits under a \"Line N\" heading, is pinned there; a model points the rest at the words they are about, and never changes what they say.")
+                }
+            }
+            .navigationTitle("Add a review")
+            .toolbarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Add") {
+                        let (n, t) = (name, text)
+                        dismiss()
+                        Task { await piece.addReview(name: n.isBlank ? "Review" : n, text: t) }
+                    }
+                    .disabled(text.isBlank)
+                }
+            }
+        }
+        .presentationSizing(.form)
+    }
 }
 
 /// A kept revision, read only.

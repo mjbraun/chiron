@@ -86,3 +86,39 @@ func TestABlindComparisonKnowsNothingOfTheRewrite(t *testing.T) {
 		t.Fatalf("neither stays neither: %+v", v)
 	}
 }
+
+// Pinning a review: the model names the draft's words each comment is
+// about, and nothing else; the comments stay the reviewer's own, and a
+// pin the draft does not hold falls back to the mechanical one.
+func TestAReviewIsPinnedButNotReworded(t *testing.T) {
+	draft := "We used Hasicorp's Vault.\n\nVault ran Raft. It was slow because of consensus.\n"
+	review := "Line 3\n- Error: the slowness was round trips, not consensus.\n- Misstatement: Consul ran Raft.\n- Odd claim."
+	c := &workshopChain{reply: map[string]any{"pins": []map[string]any{
+		{"comment": 1, "quote": "It was slow because of consensus."},
+		{"comment": 2, "quote": "Vault ran Raft."},
+		{"comment": 3, "quote": "words the draft lacks"},
+	}}}
+	got, err := PinReview(c, draft, review)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 3 {
+		t.Fatalf("findings: %+v", got)
+	}
+	if got[0].Quote != "It was slow because of consensus." || got[0].Problem != "Error: the slowness was round trips, not consensus." {
+		t.Fatalf("first: %+v", got[0])
+	}
+	if got[1].Quote != "Vault ran Raft." {
+		t.Fatalf("second: %+v", got[1])
+	}
+	if got[2].Quote != "Vault ran Raft." || got[2].Problem != "Odd claim." {
+		t.Fatalf("a pin the draft lacks falls back to the line: %+v", got[2])
+	}
+	props := c.schema["properties"].(map[string]any)["pins"].(map[string]any)["items"].(map[string]any)["properties"].(map[string]any)
+	if len(props) != 2 || props["comment"] == nil || props["quote"] == nil {
+		t.Fatalf("a pin is a comment number and a quote: %v", props)
+	}
+	if !strings.Contains(c.user, "1. Error: the slowness") || !strings.Contains(c.user, draft) {
+		t.Fatalf("the call numbers the comments and carries the draft:\n%s", c.user)
+	}
+}

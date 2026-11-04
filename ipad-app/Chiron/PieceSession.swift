@@ -13,6 +13,7 @@ final class PieceSession: ObservableObject, Identifiable {
     @Published private(set) var version = 0
     @Published private(set) var runs: [PieceRun] = []
     @Published private(set) var revisions: [PieceRevision] = []
+    @Published private(set) var notes: [PieceNote] = []
     @Published private(set) var passes: [WritingPass] = []
     @Published private(set) var loaded = false
     /// The run whose findings are shown; the newest when nil.
@@ -32,6 +33,7 @@ final class PieceSession: ObservableObject, Identifiable {
     @Published var aboutShown = false
     @Published var compareShown = false
     @Published var settingsShown = false
+    @Published var reviewShown = false
 
     /// Where the shown run's findings are in the text now: found in the
     /// revision the pass read, carried across the edits since, and kept
@@ -66,6 +68,7 @@ final class PieceSession: ObservableObject, Identifiable {
             adopt(d.piece)
             runs = d.runs
             revisions = d.revisions
+            notes = d.notes ?? []
             loaded = true
             error = nil
         } catch {
@@ -264,6 +267,54 @@ final class PieceSession: ObservableObject, Identifiable {
             await poll(r.id)
         } catch {
             self.error = "The pass could not start: \(error.localizedDescription)"
+        }
+    }
+
+    /// A review someone gave: kept whole as a note, and its comments, in
+    /// the reviewer's words, shown like a pass's findings.
+    func addReview(name: String, text: String) async {
+        await flush()
+        guard conflict == nil else {
+            error = "Settle which copy to keep before adding a review."
+            return
+        }
+        do {
+            let r = try await service.addReview(id: id, name: name, text: text)
+            runs.insert(r, at: 0)
+            shownRun = r.id
+            selected = nil
+            anchors = [:]
+            error = nil
+            if let n = try? await service.piece(id: id).notes { notes = n }
+            await poll(r.id)
+        } catch {
+            self.error = "The review could not be added: \(error.localizedDescription)"
+        }
+    }
+
+    // MARK: - Notes
+
+    func addNote(title: String, kind: String, text: String) async -> Bool {
+        do {
+            notes.append(try await service.addNote(id: id, title: title, kind: kind, text: text))
+            error = nil
+            return true
+        } catch {
+            self.error = "The note could not be kept: \(error.localizedDescription)"
+            return false
+        }
+    }
+
+    func noteText(_ note: String) async -> String? {
+        try? await service.note(id: id, note: note).text
+    }
+
+    func deleteNote(_ note: String) async {
+        do {
+            try await service.deleteNote(id: id, note: note)
+            notes.removeAll { $0.id == note }
+        } catch {
+            self.error = "The note could not be removed: \(error.localizedDescription)"
         }
     }
 

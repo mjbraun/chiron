@@ -602,6 +602,23 @@ extension Sync: WritingService {
         try await send("PUT", "/pieces/\(id)/runs/\(run)/findings/\(finding)", body: try json(["dismissed": dismissed]), timeout: 15)
     }
 
+    func addNote(id: String, title: String, kind: String, text: String) async throws -> PieceNote {
+        try await post("/pieces/\(id)/notes", body: try json(["title": title, "kind": kind, "text": text]), timeout: 60)
+    }
+
+    func note(id: String, note: String) async throws -> PieceNote {
+        try await get("/pieces/\(id)/notes/\(note)", timeout: 60)
+    }
+
+    func deleteNote(id: String, note: String) async throws {
+        let (code, _) = try await sendRaw("DELETE", "/pieces/\(id)/notes/\(note)", body: nil, timeout: 15)
+        guard code == 200 else { throw ServiceError.status(code) }
+    }
+
+    func addReview(id: String, name: String, text: String) async throws -> PieceRun {
+        try await post("/pieces/\(id)/reviews", body: try json(["name": name, "text": text]), timeout: 60)
+    }
+
     /// One model call, answered in the request: a few sentences each way.
     func compare(piece: String, a: String, b: String) async throws -> CompareVerdict {
         try await post("/writing/compare", body: try json(["piece": piece, "a": a, "b": b]), timeout: 300)

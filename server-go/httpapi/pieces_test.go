@@ -234,3 +234,86 @@ func TestWritingSettingsAreTheWritersToEdit(t *testing.T) {
 		t.Fatalf("empty settings are refused: %d", w.Code)
 	}
 }
+
+// Notes ride beside the draft: added, listed without text, read and
+// removed.
+func TestAPiecesNotesAreAddedReadAndRemoved(t *testing.T) {
+	s := newServer(t, "")
+	p := newPiece(t, s, "petsem")
+	w := do(t, s, "POST", "/pieces/"+p.ID+"/notes", `{"title":"Beats","kind":"notes","text":"* Vault was slow"}`, "")
+	if w.Code != http.StatusOK {
+		t.Fatalf("add: %d %s", w.Code, w.Body)
+	}
+	n := decode[writing.Note](t, w.Body.Bytes())
+	w = do(t, s, "GET", "/pieces/"+p.ID+"/notes", "", "")
+	list := decode[struct{ Notes []writing.Note }](t, w.Body.Bytes()).Notes
+	if len(list) != 1 || list[0].Text != "" || list[0].Title != "Beats" {
+		t.Fatalf("list: %s", w.Body)
+	}
+	w = do(t, s, "GET", "/pieces/"+p.ID+"/notes/"+n.ID, "", "")
+	if decode[writing.Note](t, w.Body.Bytes()).Text != "* Vault was slow" {
+		t.Fatalf("read: %s", w.Body)
+	}
+	w = do(t, s, "GET", "/pieces/"+p.ID, "", "")
+	if got := decode[struct{ Notes []writing.Note }](t, w.Body.Bytes()).Notes; len(got) != 1 {
+		t.Fatalf("the piece comes with its notes: %s", w.Body)
+	}
+	if w = do(t, s, "POST", "/pieces/"+p.ID+"/notes", `{"title":"","text":"x"}`, ""); w.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("a note without a title: %d", w.Code)
+	}
+	if w = do(t, s, "DELETE", "/pieces/"+p.ID+"/notes/"+n.ID, "", ""); w.Code != http.StatusOK {
+		t.Fatalf("delete: %d", w.Code)
+	}
+}
+
+// A review pasted in becomes a run like a pass: its comments in the
+// reviewer's words, pinned where the model says, the whole review kept
+// as a note so nothing is lost.
+func TestAReviewBecomesARunAndANote(t *testing.T) {
+	s := newServer(t, "")
+	s.chain = &cannedChain{payload: map[string]any{"pins": []map[string]any{{"comment": 1, "quote": "It was slow."}}}}
+	p := newPiece(t, s, "petsem")
+	do(t, s, "PUT", "/pieces/"+p.ID, `{"base_version":1,"text":"Vault ran Raft. It was slow."}`, "")
+	body, _ := json.Marshal(map[string]string{"name": "Accuracy review", "text": "- Error: round trips, not Raft.\n- Omission: the write-only API."})
+	w := do(t, s, "POST", "/pieces/"+p.ID+"/reviews", string(body), "")
+	if w.Code != http.StatusOK {
+		t.Fatalf("review: %d %s", w.Code, w.Body)
+	}
+	run := decode[writing.Run](t, w.Body.Bytes())
+	if run.Source != "review" || run.PassName != "Accuracy review" || run.Note == "" {
+		t.Fatalf("started: %+v", run)
+	}
+	s.passes.Wait()
+	w = do(t, s, "GET", "/pieces/"+p.ID+"/runs/"+run.ID, "", "")
+	run = decode[writing.Run](t, w.Body.Bytes())
+	if run.Status != writing.RunDone || len(run.Findings) != 2 {
+		t.Fatalf("done: %s", w.Body)
+	}
+	if run.Findings[0].Quote != "It was slow." || run.Findings[0].Problem != "Error: round trips, not Raft." || run.Findings[1].Quote != "" {
+		t.Fatalf("findings: %+v", run.Findings)
+	}
+	w = do(t, s, "GET", "/pieces/"+p.ID+"/notes/"+run.Note, "", "")
+	if n := decode[writing.Note](t, w.Body.Bytes()); n.Kind != writing.NoteReview || !strings.Contains(n.Text, "write-only API") {
+		t.Fatalf("the review is kept whole: %s", w.Body)
+	}
+	if w = do(t, s, "POST", "/pieces/"+p.ID+"/reviews", `{"name":"x","text":"  "}`, ""); w.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("an empty review: %d", w.Code)
+	}
+}
+
+// With no model, a review is pinned mechanically, so the Simulator and a
+// sleeping model still take one.
+func TestAReviewWithoutAModelIsPinnedMechanically(t *testing.T) {
+	s := newServer(t, "")
+	s.chain = &capturingFail{}
+	p := newPiece(t, s, "petsem")
+	do(t, s, "PUT", "/pieces/"+p.ID, `{"base_version":1,"text":"We used Hasicorp's Vault."}`, "")
+	w := do(t, s, "POST", "/pieces/"+p.ID+"/reviews", `{"name":"r","text":"- \"Hasicorp\" should be HashiCorp."}`, "")
+	run := decode[writing.Run](t, w.Body.Bytes())
+	s.passes.Wait()
+	w = do(t, s, "GET", "/pieces/"+p.ID+"/runs/"+run.ID, "", "")
+	run = decode[writing.Run](t, w.Body.Bytes())
+	if run.Status != writing.RunDone || len(run.Findings) != 1 || run.Findings[0].Quote != "Hasicorp" {
+		t.Fatalf("mechanical: %s", w.Body)
+	}
+}

@@ -48,7 +48,7 @@ const usage = `usage:
   chiron teach -title T (-brief B | -brief-file F) [-slug S] [-source NAME ...]
                                        a book from a brief; -source names the open
                                        text to start from (first) and to interleave
-
+` + writeUsage + `
 Replies are JSON except shelf (a table) and read (text). Exit 1 on failure.
 `
 
@@ -115,6 +115,12 @@ func run(c *client, cmd string, args []string, stdin io.Reader) (string, error) 
 		return c.feeds(args)
 	case "teach":
 		return c.teach(args)
+	case "write":
+		return c.write(args)
+	case "pdf":
+		return c.pdf(args)
+	case "shelve":
+		return c.shelve(args)
 	default:
 		return "", fmt.Errorf("%w: unknown command %q", errUsage, cmd)
 	}

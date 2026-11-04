@@ -86,7 +86,7 @@ func occurrencesBefore(text, q string, at int) int {
 
 // Anchor ties each raw finding to the draft's own words. A quote the
 // draft holds more than once takes its next occurrence each time it is
-// used; a quote with its whitespace or quotation marks changed is matched
+// used, and the last once they run out; a quote with its whitespace or quotation marks changed is matched
 // to the draft's characters; a quote the draft does not hold is dropped,
 // and counted.
 func Anchor(draft string, raw []RawFinding) (out []Finding, dropped int) {
@@ -112,11 +112,13 @@ func Anchor(draft string, raw []RawFinding) (out []Finding, dropped int) {
 			matches = append(matches, pos+i)
 			pos += i + len(nq)
 		}
-		k := used[nq]
-		if k >= len(matches) {
+		if len(matches) == 0 {
 			dropped++
 			continue
 		}
+		// Two findings about the same words, once the draft has run out of
+		// further occurrences, share the last one.
+		k := min(used[nq], len(matches)-1)
 		used[nq]++
 		a := matches[k]
 		from, to := norm.start[a], norm.end[a+len(nq)-1]

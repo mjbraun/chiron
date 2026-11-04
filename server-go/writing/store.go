@@ -72,6 +72,10 @@ type Run struct {
 	Dropped int `json:"dropped,omitempty"`
 	// Generated is who answered and when, as every model call records it.
 	Generated any `json:"generated,omitempty"`
+	// Source is "review" for a review someone gave, pasted in; a pass
+	// leaves it empty. Note is the note that keeps the review whole.
+	Source string `json:"source,omitempty"`
+	Note   string `json:"note,omitempty"`
 }
 
 // A Finding is one problem a pass flagged, anchored by the words it is
@@ -347,3 +351,5 @@ func (s *Store) SetDismissed(id, run, finding string, dismissed bool) (*Run, err
 	}
 	return nil, fmt.Errorf("no finding %q in %s", finding, run)
 }
+
+func removeFile(path string) error { return os.Remove(path) }

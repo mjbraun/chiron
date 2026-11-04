@@ -73,15 +73,47 @@ struct PieceRun: Codable, Equatable, Identifiable {
     var findings: [Finding]
     var dropped: Int?
     var generated: GeneratedCall?
+    /// "review" for a review someone gave, pasted in; nil for a pass.
+    var source: String?
+    /// The note that keeps a review whole.
+    var note: String?
 
     var running: Bool { status == "running" }
     var failed: Bool { status == "failed" }
+    var isReview: Bool { source == "review" }
 
     enum CodingKeys: String, CodingKey {
-        case id, pass, revision, status, error, findings, dropped, generated
+        case id, pass, revision, status, error, findings, dropped, generated, source, note
         case passName = "pass_name"
         case startedAt = "started_at"
         case finishedAt = "finished_at"
+    }
+}
+
+/// What the writer keeps beside the draft: beats, an outline, research,
+/// a source, another draft, a review.
+struct PieceNote: Codable, Equatable, Identifiable {
+    let id: String
+    var title: String
+    var kind: String
+    var size: Int
+    var text: String?
+    var addedAt: String?
+
+    static let kinds = ["notes", "source", "draft", "review"]
+
+    var symbol: String {
+        switch kind {
+        case "source": return "books.vertical"
+        case "draft": return "doc.on.doc"
+        case "review": return "text.bubble"
+        default: return "list.bullet.rectangle"
+        }
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id, title, kind, size, text
+        case addedAt = "added_at"
     }
 }
 
@@ -90,6 +122,7 @@ struct PieceDetail: Codable, Equatable {
     var piece: Piece
     var runs: [PieceRun]
     var revisions: [PieceRevision]
+    var notes: [PieceNote]?
 }
 
 struct WritingPass: Codable, Equatable, Identifiable, Hashable {
@@ -121,6 +154,10 @@ protocol WritingService: AnyObject {
     func startRun(id: String, pass: String) async throws -> PieceRun
     func run(id: String, run: String) async throws -> PieceRun
     func setDismissed(id: String, run: String, finding: String, dismissed: Bool) async throws -> PieceRun
+    func addNote(id: String, title: String, kind: String, text: String) async throws -> PieceNote
+    func note(id: String, note: String) async throws -> PieceNote
+    func deleteNote(id: String, note: String) async throws
+    func addReview(id: String, name: String, text: String) async throws -> PieceRun
     func compare(piece: String, a: String, b: String) async throws -> CompareVerdict
     func writingSettings() async throws -> WritingSettings
     func putWritingSettings(_ settings: WritingSettings) async throws -> WritingSettings
