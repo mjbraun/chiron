@@ -1,0 +1,128 @@
+package roles
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/mjbraun/chiron/server/llm"
+	"github.com/mjbraun/chiron/server/writing"
+)
+
+// The writing side's two calls. A pass copyedits a draft for one
+// mechanical problem and returns where it occurs and what is wrong,
+// never wording. A comparison reads two passages it knows nothing about
+// and says which reads better.
+
+var passSchema = map[string]any{
+	"type": "object",
+	"properties": map[string]any{
+		"findings": map[string]any{
+			"type": "array",
+			"items": map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"quote": map[string]any{"type": "string",
+						"description": "the draft's exact words the problem is in, copied character for character; enough words to be unique in the draft, at most a sentence; empty for a problem with the piece as a whole"},
+					"problem": map[string]any{"type": "string",
+						"description": "what is wrong with those words in terms of this pass, and why; no replacement wording"},
+				},
+				"required": []string{"quote", "problem"},
+			},
+		},
+	},
+	"required": []string{"findings"},
+}
+
+const passFrame = `
+
+How to answer:
+- Return every instance of this pass's problem in the draft, in the order they occur, and nothing outside this pass. No findings is a correct answer when there are none.
+- Quote the draft exactly, character for character, so the writer's app can find the words.
+- The problem says what is wrong and why. It never contains wording for the writer to use: no replacement, no rewritten sentence, no example of how it could read.
+- No praise, no summary, no verdict on the piece.`
+
+// PassResult is a pass's findings, anchored in the draft, with the count
+// of those whose words the draft does not hold.
+type PassResult struct {
+	Findings []writing.Finding
+	Dropped  int
+}
+
+// RunPass runs one pass over draft behind the writer's global prompt.
+// piecePrompt is the piece's own: its audience, what it must land.
+func RunPass(chain llm.Chain, set writing.Settings, pass writing.Pass, piecePrompt, draft string) (PassResult, error) {
+	about := strings.TrimSpace(piecePrompt)
+	if about == "" {
+		about = "(none given)"
+	}
+	user := fmt.Sprintf(`THE CURRENT PASS: %s
+%s
+
+ABOUT THIS PIECE, FROM THE WRITER:
+%s
+
+THE DRAFT:
+%s`, pass.Name, pass.Prompt, about, draft)
+	var out struct {
+		Findings []writing.RawFinding `json:"findings"`
+	}
+	if err := chain.Structured("editor", set.Global+passFrame, user, passSchema, "pass", &out); err != nil {
+		return PassResult{}, err
+	}
+	prompts := set.Global + "\n" + pass.Prompt + "\n" + piecePrompt
+	for i := range out.Findings {
+		out.Findings[i].Problem = writing.StrikeWording(out.Findings[i].Problem, draft, prompts)
+	}
+	found, dropped := writing.Anchor(draft, out.Findings)
+	return PassResult{Findings: found, Dropped: dropped}, nil
+}
+
+var compareSchema = map[string]any{
+	"type": "object",
+	"properties": map[string]any{
+		"better": map[string]any{"type": "string", "enum": []string{"first", "second", "neither"},
+			"description": "which passage reads better, or neither when there is nothing between them"},
+		"why": map[string]any{"type": "string",
+			"description": "the reason, in two or three sentences, about the passages as they stand; no new wording"},
+	},
+	"required": []string{"better", "why"},
+}
+
+const compareSystem = `Two passages of prose are below, each meant to say the same thing in the same place in a piece. Say which reads better: clearer, with its actors as subjects, its known information first and its new information last. Judge only what is on the page. If there is nothing to choose between them, say neither. Give the reason plainly and briefly, and do not offer wording of your own.`
+
+// Verdict is a blind comparison's answer: "a", "b" or "neither", and why.
+type Verdict struct {
+	Better string `json:"better"`
+	Why    string `json:"why"`
+}
+
+// Compare asks a fresh call which of two passages reads better, telling
+// it nothing of where they came from. flip shows b first; the caller
+// picks it at random so position cannot decide. about is the piece's own
+// prompt, the audience both passages are for.
+func Compare(chain llm.Chain, about, a, b string, flip bool) (Verdict, error) {
+	first, second := a, b
+	if flip {
+		first, second = b, a
+	}
+	var user strings.Builder
+	if t := strings.TrimSpace(about); t != "" {
+		fmt.Fprintf(&user, "THE PIECE IS FOR:\n%s\n\n", t)
+	}
+	fmt.Fprintf(&user, "FIRST PASSAGE:\n%s\n\nSECOND PASSAGE:\n%s", first, second)
+	var out Verdict
+	if err := chain.Structured("grader", compareSystem, user.String(), compareSchema, "comparison", &out); err != nil {
+		return Verdict{}, err
+	}
+	out.Why = writing.StrikeWording(out.Why, a+"\n"+b, about)
+	pick := map[string]string{"first": "a", "second": "b"}
+	if flip {
+		pick = map[string]string{"first": "b", "second": "a"}
+	}
+	if p, ok := pick[out.Better]; ok {
+		out.Better = p
+	} else {
+		out.Better = "neither"
+	}
+	return out, nil
+}

@@ -41,6 +41,8 @@ var anthropicLimits = map[string]roleLimit{
 	"grader":  {4000, anthropic.OutputConfigEffortMedium},
 	"planner": {6000, anthropic.OutputConfigEffortMedium},
 	"author":  {16000, anthropic.OutputConfigEffortHigh},
+	// A copyediting pass over a whole draft can flag dozens of passages.
+	"editor": {16000, anthropic.OutputConfigEffortMedium},
 }
 
 func NewAnthropic(model string) *Anthropic {

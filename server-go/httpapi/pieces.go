@@ -1,0 +1,314 @@
+package httpapi
+
+import (
+	"encoding/json"
+	"errors"
+	"log"
+	"net/http"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/mjbraun/chiron/server/devagent"
+	"github.com/mjbraun/chiron/server/llm"
+	"github.com/mjbraun/chiron/server/roles"
+	"github.com/mjbraun/chiron/server/writing"
+)
+
+// The writing side: pieces the writer drafts in the app, kept here with
+// their revisions, and the copyediting passes run over them. A piece is a
+// row in the library like a PDF is, of its own kind.
+
+const KindPiece = "piece"
+
+func (s *Server) writingRoot() string { return filepath.Dir(s.documentsDir()) }
+
+// pieceStore is the one store of pieces; its lock is what keeps two saves
+// from interleaving.
+func (s *Server) pieceStore() *writing.Store {
+	s.piecesOnce.Do(func() {
+		s.pieces = &writing.Store{Dir: filepath.Join(s.writingRoot(), "pieces")}
+	})
+	return s.pieces
+}
+
+func (s *Server) writingSettingsDir() string { return filepath.Join(s.writingRoot(), "writing") }
+
+func (s *Server) pieceExists(id string) bool {
+	_, err := s.pieceStore().Get(id)
+	return err == nil
+}
+
+// piece is the piece the path names, or a 404 written.
+func (s *Server) piece(w http.ResponseWriter, r *http.Request) (*writing.Piece, bool) {
+	p, err := s.pieceStore().Get(r.PathValue("id"))
+	if err != nil {
+		http.Error(w, "unknown piece", http.StatusNotFound)
+		return nil, false
+	}
+	return p, true
+}
+
+func (s *Server) handlePieceCreate(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Title string `json:"title"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "malformed request: %v", err)
+		return
+	}
+	p, err := s.pieceStore().Create(req.Title)
+	if err != nil {
+		writeError(w, http.StatusUnprocessableEntity, "%v", err)
+		return
+	}
+	s.opened.mark(p.ID)
+	writeJSON(w, http.StatusOK, p)
+}
+
+func (s *Server) handlePieceGet(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.piece(w, r)
+	if !ok {
+		return
+	}
+	s.opened.mark(p.ID)
+	runs := s.pieceStore().Runs(p.ID)
+	if runs == nil {
+		runs = []writing.Run{}
+	}
+	revs := s.pieceStore().Revisions(p.ID)
+	if revs == nil {
+		revs = []writing.Revision{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"piece": p, "runs": runs, "revisions": revs})
+}
+
+func (s *Server) handlePiecePut(w http.ResponseWriter, r *http.Request) {
+	var c writing.Change
+	if err := json.NewDecoder(r.Body).Decode(&c); err != nil {
+		writeError(w, http.StatusBadRequest, "malformed request: %v", err)
+		return
+	}
+	p, err := s.pieceStore().Update(r.PathValue("id"), c)
+	switch {
+	case errors.Is(err, writing.ErrNotFound):
+		http.Error(w, "unknown piece", http.StatusNotFound)
+	case errors.Is(err, writing.ErrConflict):
+		writeJSON(w, http.StatusConflict, map[string]any{"server": p})
+	case err != nil:
+		writeError(w, http.StatusInternalServerError, "save piece: %v", err)
+	default:
+		writeJSON(w, http.StatusOK, p)
+	}
+}
+
+func (s *Server) handlePieceDelete(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if err := s.pieceStore().Delete(id); err != nil {
+		http.Error(w, "unknown piece", http.StatusNotFound)
+		return
+	}
+	s.opened.forget(id)
+	writeJSON(w, http.StatusOK, map[string]any{"deleted": id})
+}
+
+func (s *Server) handlePieceRevisions(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.piece(w, r)
+	if !ok {
+		return
+	}
+	revs := s.pieceStore().Revisions(p.ID)
+	if revs == nil {
+		revs = []writing.Revision{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"revisions": revs})
+}
+
+func (s *Server) handlePieceRevision(w http.ResponseWriter, r *http.Request) {
+	n, err := strconv.Atoi(r.PathValue("n"))
+	if err != nil {
+		http.Error(w, "unknown revision", http.StatusNotFound)
+		return
+	}
+	rev, err := s.pieceStore().Revision(r.PathValue("id"), n)
+	if err != nil {
+		http.Error(w, "unknown revision", http.StatusNotFound)
+		return
+	}
+	writeJSON(w, http.StatusOK, rev)
+}
+
+// handlePieceMark marks the text as it stands a major revision.
+func (s *Server) handlePieceMark(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.piece(w, r)
+	if !ok {
+		return
+	}
+	var req struct {
+		Note string `json:"note"`
+	}
+	json.NewDecoder(r.Body).Decode(&req)
+	rev, err := s.pieceStore().Keep(p.ID, strings.TrimSpace(req.Note), true)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "keep revision: %v", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, rev)
+}
+
+// handlePassStart keeps the text as a revision and runs the pass over it
+// in the background: on the sprite a pass over a long piece takes
+// minutes, longer than a request should be held open.
+func (s *Server) handlePassStart(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.piece(w, r)
+	if !ok {
+		return
+	}
+	var req struct {
+		Pass string `json:"pass"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "malformed request: %v", err)
+		return
+	}
+	set := writing.LoadSettings(s.writingSettingsDir())
+	pass := set.Pass(req.Pass)
+	if pass == nil {
+		writeError(w, http.StatusUnprocessableEntity, "no pass %q in the library", req.Pass)
+		return
+	}
+	store := s.pieceStore()
+	rev, err := store.Keep(p.ID, "", false)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "keep revision: %v", err)
+		return
+	}
+	run := &writing.Run{Pass: pass.ID, PassName: pass.Name, Revision: rev.N, Status: writing.RunRunning,
+		StartedAt: time.Now().UTC().Format(time.RFC3339)}
+	if err := store.SaveRun(p.ID, run); err != nil {
+		writeError(w, http.StatusInternalServerError, "keep run: %v", err)
+		return
+	}
+	started := *run
+	s.passes.Add(1)
+	go func() {
+		defer s.passes.Done()
+		defer devagent.KeepAwake(s.Awake, "pass-"+run.ID, s.RenewEvery)()
+		s.runPass(p, rev.Text, set, *pass, run)
+	}()
+	writeJSON(w, http.StatusOK, started)
+}
+
+func (s *Server) runPass(p *writing.Piece, text string, set writing.Settings, pass writing.Pass, run *writing.Run) {
+	rec := llm.Record(s.chain)
+	result, err := roles.RunPass(rec, set, pass, p.Prompt, text)
+	if err != nil && driveEnabled() && !s.chain.Status().Connected {
+		// A dev server without a model still runs the whole flow; each
+		// stub finding names itself.
+		result, err = roles.PassResult{Findings: writing.StubFindings(text)}, nil
+	}
+	run.FinishedAt = time.Now().UTC().Format(time.RFC3339)
+	if err != nil {
+		run.Status, run.Error = writing.RunFailed, err.Error()
+		log.Printf("pass %s on %s: %v", pass.ID, p.ID, err)
+	} else {
+		run.Status, run.Findings, run.Dropped = writing.RunDone, result.Findings, result.Dropped
+	}
+	if calls := rec.Calls(); len(calls) > 0 {
+		run.Generated = calls[0].Brief()
+	}
+	if err := s.pieceStore().SaveRun(p.ID, run); err != nil {
+		log.Printf("pass %s on %s: keep run: %v", pass.ID, p.ID, err)
+	}
+}
+
+func (s *Server) handlePassGet(w http.ResponseWriter, r *http.Request) {
+	run, err := s.pieceStore().Run(r.PathValue("id"), r.PathValue("run"))
+	if err != nil {
+		http.Error(w, "unknown run", http.StatusNotFound)
+		return
+	}
+	writeJSON(w, http.StatusOK, run)
+}
+
+func (s *Server) handleFindingPut(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Dismissed bool `json:"dismissed"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "malformed request: %v", err)
+		return
+	}
+	run, err := s.pieceStore().SetDismissed(r.PathValue("id"), r.PathValue("run"), r.PathValue("finding"), req.Dismissed)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusNotFound)
+		return
+	}
+	writeJSON(w, http.StatusOK, run)
+}
+
+// handleCompare is the blind comparison: two passages to a fresh call in
+// random order, the answer given back as a, b or neither.
+func (s *Server) handleCompare(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Piece string `json:"piece"`
+		A     string `json:"a"`
+		B     string `json:"b"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "malformed request: %v", err)
+		return
+	}
+	if strings.TrimSpace(req.A) == "" || strings.TrimSpace(req.B) == "" {
+		writeError(w, http.StatusUnprocessableEntity, "a comparison needs two passages")
+		return
+	}
+	about := ""
+	if req.Piece != "" {
+		if p, err := s.pieceStore().Get(req.Piece); err == nil {
+			about = p.Prompt
+		}
+	}
+	s.rngMu.Lock()
+	flip := s.rng.Intn(2) == 1
+	s.rngMu.Unlock()
+	v, err := roles.Compare(s.chain, about, req.A, req.B, flip)
+	if err != nil && driveEnabled() && !s.chain.Status().Connected {
+		v, err = roles.Verdict{Better: "neither", Why: "[stub] no model to compare with."}, nil
+	}
+	if err != nil {
+		writeError(w, http.StatusBadGateway, "no comparison: %v", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, v)
+}
+
+func (s *Server) handleWritingSettingsGet(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, writing.LoadSettings(s.writingSettingsDir()))
+}
+
+func (s *Server) handleWritingSettingsPut(w http.ResponseWriter, r *http.Request) {
+	var set writing.Settings
+	if err := json.NewDecoder(r.Body).Decode(&set); err != nil {
+		writeError(w, http.StatusBadRequest, "malformed request: %v", err)
+		return
+	}
+	if err := writing.SaveSettings(s.writingSettingsDir(), set); err != nil {
+		writeError(w, http.StatusUnprocessableEntity, "%v", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, writing.LoadSettings(s.writingSettingsDir()))
+}
+
+// pieceRows are the library's rows for the writer's pieces.
+func (s *Server) pieceRows() []pieceRow {
+	var out []pieceRow
+	for _, p := range s.pieceStore().List() {
+		out = append(out, pieceRow{ID: p.ID, Title: p.Title,
+			Shelf: s.shelves.shelfOf(p.ID), UpdatedAt: s.updatedAt(p.ID, stamp(p.UpdatedAt))})
+	}
+	return out
+}
+
+type pieceRow struct{ ID, Title, Shelf, UpdatedAt string }

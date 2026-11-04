@@ -176,7 +176,7 @@ func (s *Server) subjectExists(id string) bool {
 	if _, ok := s.subject(id); ok {
 		return true
 	}
-	if s.documentExists(id) {
+	if s.documentExists(id) || s.pieceExists(id) {
 		return true
 	}
 	s.primersMu.Lock()

@@ -41,6 +41,7 @@ var roleTimeouts = map[string]time.Duration{
 	"grader":  5 * time.Minute,
 	"planner": 40 * time.Minute,
 	"author":  40 * time.Minute,
+	"editor":  15 * time.Minute,
 }
 
 func (c *ClaudeCLI) available() bool {

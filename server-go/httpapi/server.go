@@ -32,6 +32,7 @@ import (
 	"github.com/mjbraun/chiron/server/pages"
 	"github.com/mjbraun/chiron/server/primer"
 	"github.com/mjbraun/chiron/server/state"
+	"github.com/mjbraun/chiron/server/writing"
 )
 
 type SubjectSpec struct {
@@ -227,6 +228,12 @@ type Server struct {
 	// minutes when zero).
 	Awake      devagent.Keeper
 	RenewEvery time.Duration
+
+	// The writer's pieces, made on first use; passes tracks the passes
+	// running over them, so tests (and shutdown) can wait for them.
+	piecesOnce sync.Once
+	pieces     *writing.Store
+	passes     sync.WaitGroup
 }
 
 func New(cfg *Config, root string) (*Server, error) {
@@ -455,6 +462,19 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /documents/{doc}", s.handleDocumentDelete)
 	mux.HandleFunc("GET /documents/{doc}/ink", s.handleDocumentInkAll)
 	mux.HandleFunc("PUT /documents/{doc}/ink/{page}", s.handleDocumentInkPut)
+	mux.HandleFunc("POST /pieces", s.handlePieceCreate)
+	mux.HandleFunc("GET /pieces/{id}", s.handlePieceGet)
+	mux.HandleFunc("PUT /pieces/{id}", s.handlePiecePut)
+	mux.HandleFunc("DELETE /pieces/{id}", s.handlePieceDelete)
+	mux.HandleFunc("GET /pieces/{id}/revisions", s.handlePieceRevisions)
+	mux.HandleFunc("POST /pieces/{id}/revisions", s.handlePieceMark)
+	mux.HandleFunc("GET /pieces/{id}/revisions/{n}", s.handlePieceRevision)
+	mux.HandleFunc("POST /pieces/{id}/runs", s.handlePassStart)
+	mux.HandleFunc("GET /pieces/{id}/runs/{run}", s.handlePassGet)
+	mux.HandleFunc("PUT /pieces/{id}/runs/{run}/findings/{finding}", s.handleFindingPut)
+	mux.HandleFunc("POST /writing/compare", s.handleCompare)
+	mux.HandleFunc("GET /writing/settings", s.handleWritingSettingsGet)
+	mux.HandleFunc("PUT /writing/settings", s.handleWritingSettingsPut)
 	mux.HandleFunc("GET /shelves", s.handleShelves)
 	mux.HandleFunc("POST /shelves", s.handleShelfCreate)
 	mux.HandleFunc("PUT /shelves/{shelf}", s.handleShelfRename)
@@ -630,6 +650,9 @@ func (s *Server) handleSubjects(w http.ResponseWriter, _ *http.Request) {
 	for _, d := range s.documents() {
 		out = append(out, row{ID: d.ID, Title: d.Title, Kind: "pdf", Pages: d.Pages, Page: d.Page, Shelf: s.shelves.shelfOf(d.ID),
 			UpdatedAt: s.updatedAt(d.ID, stamp(d.ImportedAt), mtime(s.documentPath(d.ID)))})
+	}
+	for _, p := range s.pieceRows() {
+		out = append(out, row{ID: p.ID, Title: p.Title, Kind: KindPiece, Shelf: p.Shelf, UpdatedAt: p.UpdatedAt})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"subjects": out,
