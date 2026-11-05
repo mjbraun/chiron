@@ -506,7 +506,8 @@ enum AppCommands {
                 "passes": p.passes.map(\.id), "runs": p.runs.map { ["id": $0.id, "pass": $0.pass, "status": $0.status] },
                 "run": p.run?.id ?? "", "selected": p.selected ?? "",
                 "findings": p.findings.map { f in
-                    ["id": f.id, "quote": f.quote, "problem": f.problem,
+                    ["id": f.id, "quote": f.quote, "problem": f.problem, "thread": f.thread?.count ?? 0,
+                     "withdrawn": f.isWithdrawn, "fixes": f.fixes?.count ?? 0,
                      "located": p.located(f.id).map { [$0.location, $0.length] } ?? [], "dealt": p.dealtWith(f.id)] as [String: Any]
                 },
                 "revisions": p.revisions.map { ["n": $0.n, "major": $0.major ?? false, "note": $0.note ?? ""] },

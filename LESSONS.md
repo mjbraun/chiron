@@ -145,6 +145,15 @@ symptom, the cause, what to do. Add to it in the same commit as the fix.
 - **Confirmation dialogs on iPad have no cancel button (2026-09-03).**
   They are popovers; a UI test dismisses with `PopoverDismissRegion`.
 
+- **"Ask again" did nothing (2026-11-05).** Three review runs were
+  deleted on the server (`chiron write unrun`) while the iPad had the
+  piece open and still showed the newest of them. An answer to a run
+  the server no longer has is a 404, which the server does not log, and
+  the app's error went to the banner over the draft, which the findings
+  sheet covers on the phone. A run-scoped 404 now reloads the piece's
+  runs and says so, and the findings panel shows errors itself. Close
+  and reopen a piece after deleting runs from a shell.
+
 ## Server and sprite
 
 - **Finishing a pretest went back to its first question (2026-09-27).**

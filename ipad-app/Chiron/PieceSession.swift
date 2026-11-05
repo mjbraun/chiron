@@ -365,8 +365,32 @@ final class PieceSession: ObservableObject, Identifiable {
         do {
             replace(try await service.setDismissed(id: id, run: r.id, finding: finding, dismissed: true))
         } catch {
+            if await runGone(error) { return }
             self.error = "That could not be dismissed: \(error.localizedDescription)"
         }
+    }
+
+    /// A run this device still shows was deleted on the server (from
+    /// another device, or by `chiron write unrun`). Anything sent to it
+    /// fails as not found; the piece's runs are fetched afresh and the
+    /// writer is told.
+    private func runGone(_ error: Error) async -> Bool {
+        guard let e = error as? ServiceError, case .status(404) = e else { return false }
+        await reloadRuns()
+        self.error = "That run is no longer on the server, so the piece's runs are shown afresh. Try again on the current one."
+        return true
+    }
+
+    /// The piece's runs, notes and revisions as the server has them now.
+    func reloadRuns() async {
+        guard let d = try? await service.piece(id: id) else { return }
+        runs = d.runs
+        revisions = d.revisions
+        notes = d.notes ?? notes
+        if let shown = shownRun, !runs.contains(where: { $0.id == shown }) { shownRun = nil }
+        selected = nil
+        await anchor()
+        selected = findings.first?.id
     }
 
     // MARK: - Answering a finding
@@ -387,6 +411,7 @@ final class PieceSession: ObservableObject, Identifiable {
             error = nil
             return true
         } catch {
+            if await runGone(error) { return false }
             self.error = "The editor could not reconsider it: \(error.localizedDescription). Your answer was kept."
             if let fresh = try? await service.run(id: id, run: r.id) { replace(fresh) }
             return false

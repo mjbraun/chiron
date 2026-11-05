@@ -69,8 +69,8 @@ final class FakeWriter: WritingService {
         return r
     }
     func setDismissed(id: String, run: String, finding: String, dismissed: Bool) async throws -> PieceRun {
+        guard var r = runs[run] else { throw ServiceError.status(404) }
         dismissals.append((finding, dismissed))
-        var r = runs[run]!
         r.findings = r.findings.map { f in
             var f = f
             if f.id == finding { f.dismissed = dismissed }
@@ -104,8 +104,8 @@ final class FakeWriter: WritingService {
     }
     var replies: [(String, String)] = []
     func reply(id: String, run: String, finding: String, text: String) async throws -> PieceRun {
+        guard var r = runs[run] else { throw ServiceError.status(404) }
         replies.append((finding, text))
-        var r = runs[run]!
         r.findings = r.findings.map { f in
             guard f.id == finding else { return f }
             var f = f
@@ -333,6 +333,28 @@ final class WritingTests: XCTestCase {
         XCTAssertNil(s.reconsidering)
         let empty = await s.reply(to: "f1", "   ")
         XCTAssertFalse(empty, "an empty answer is not sent")
+    }
+
+    /// A run deleted on the server while this device showed it: an
+    /// answer to it fails as not found, the runs are fetched afresh, and
+    /// the writer is told rather than left with a tap that did nothing.
+    func testAnAnswerToADeletedRunReloadsTheRuns() async {
+        let w = FakeWriter()
+        w.findings = { _ in [Finding(id: "f1", quote: "really", occurrence: 0, problem: "filler")] }
+        let s = await session(w)
+        s.edit("It is really fast.")
+        await s.runPass("sanding")
+        let gone = s.run!.id
+        await s.runPass("sanding")
+        w.runs[s.run!.id] = nil
+        s.shownRun = s.runs.first?.id
+        let ok = await s.reply(to: "f1", "It is emphatic on purpose.")
+        XCTAssertFalse(ok)
+        XCTAssertEqual(s.runs.map(\.id), [gone], "the deleted run is gone from the list")
+        XCTAssertEqual(s.run?.id, gone, "the run still there is shown")
+        XCTAssertTrue(s.error?.contains("no longer on the server") == true, s.error ?? "no error")
+        let again = await s.reply(to: "f1", "It is emphatic on purpose.")
+        XCTAssertTrue(again, "answered on the run that is there")
     }
 
     // MARK: - Fixes

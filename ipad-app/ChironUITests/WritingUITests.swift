@@ -77,4 +77,30 @@ final class WritingUITests: HarnessTestCase {
         let rows = try XCTUnwrap(try state()["shelf_rows"] as? [[String: Any]])
         XCTAssertEqual(rows.first { $0["id"] as? String == made }?["kind"] as? String, "piece")
     }
+
+    /// A finding is answered by typing in its row and tapping Ask again;
+    /// the editor's reply (a stub here) joins the thread.
+    func testAFindingIsAnsweredByTaps() throws {
+        _ = app
+        try post("shelf")
+        try post("piece/new", ["title": "An answer test"])
+        try waitUntil("the piece to open") { (try self.state()["piece"] as? [String: Any])?["loaded"] as? Bool == true }
+        made = try piece()["id"] as? String
+        try post("piece/type", ["text": "It is really fast."])
+        try post("piece/pass", ["pass": "sanding"])
+        try waitUntil("the finding", timeout: 30) { (try self.piece()["findings"] as? [[String: Any]])?.count == 1 }
+
+        let field = app.textFields["Your answer to the finding"].firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 10), "the selected finding offers an answer field")
+        field.tap()
+        field.typeText("It is emphatic on purpose.")
+        let ask = app.buttons["reply-f1"].firstMatch
+        XCTAssertTrue(ask.waitForExistence(timeout: 5))
+        XCTAssertTrue(ask.isEnabled, "Ask again is enabled once there is an answer")
+        ask.tap()
+        try waitUntil("the editor's reply", timeout: 30) {
+            let f = (try self.piece()["findings"] as? [[String: Any]])?.first
+            return (f?["thread"] as? Int) == 2
+        }
+    }
 }

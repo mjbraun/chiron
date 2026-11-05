@@ -240,6 +240,14 @@ struct FindingsPanel: View {
 
     var body: some View {
         List {
+            // The panel is where the writer acts on findings, and on the
+            // phone it covers the draft's own banner.
+            if let err = piece.error {
+                Section {
+                    Text(err).font(.footnote).foregroundStyle(.red)
+                        .accessibilityIdentifier("findings-error")
+                }
+            }
             if piece.runs.isEmpty {
                 Section {
                     Text("Run a pass from the magnifier. Each pass looks for one kind of problem and quotes where it is. It says what is wrong, never how to word it.")
