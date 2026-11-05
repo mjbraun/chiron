@@ -3,6 +3,12 @@ options:
   bundleIdPrefix: com.mjbraun
   deploymentTarget:
     iOS: "26.0"          # the reading iPad runs current iPadOS with a Pencil Pro
+# The Mac build's floor. Left to Xcode it is the SDK's own version, so
+# an Xcode newer than the Mac's macOS (27.2 on 27.0.1) builds a test
+# bundle the Mac refuses to run.
+settings:
+  base:
+    MACOSX_DEPLOYMENT_TARGET: "26.0"
 packages:
   # The shell: SwiftTerm draws the terminal, Citadel speaks SSH (pure Swift,
   # on SwiftNIO) through the gate's tunnel.

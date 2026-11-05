@@ -347,3 +347,64 @@ func PinReview(chain llm.Chain, draft, review string) ([]writing.Finding, error)
 	}
 	return writing.PinComments(draft, comments, pins), nil
 }
+
+// ResearchSources are where a fact-check may look: the internal sources
+// fly-search treats as low-hostility and the writer allows on the sprite.
+var ResearchSources = []string{"slack", "slab", "discourse"}
+
+// A ResearchQuery is one search a fact-check runs, and the claim of the
+// draft it checks.
+type ResearchQuery struct {
+	Query  string `json:"query"`
+	Source string `json:"source"`
+	Claim  string `json:"claim"`
+}
+
+var researchSchema = map[string]any{
+	"type": "object",
+	"properties": map[string]any{
+		"queries": map[string]any{
+			"type": "array",
+			"items": map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"query":  map[string]any{"type": "string", "description": "a few distinctive keywords, the way you would search Slack or a wiki; names of systems, not sentences"},
+					"source": map[string]any{"type": "string", "enum": ResearchSources, "description": "slack for discussion and decisions, slab for internal docs and runbooks, discourse for announcements and incident reports"},
+					"claim":  map[string]any{"type": "string", "description": "the draft's words the search checks, copied exactly"},
+				},
+				"required": []string{"query", "source", "claim"},
+			},
+		},
+	},
+	"required": []string{"queries"},
+}
+
+const researchSystem = `You are preparing to fact-check a draft about Fly.io against Fly's own internal record: its Slack, its Slab wiki and its Discourse forum. Read the draft and pick the factual claims most worth checking: numbers, dates, names, how a system works, why a decision was made. For each, give one search that would find the evidence. At most twelve searches, the most important first. Do not judge the claims yet and do not write anything for the draft.`
+
+// ResearchQueries proposes the searches a fact-check runs. The model sees
+// the draft and the piece's prompt and nothing internal.
+func ResearchQueries(chain llm.Chain, piecePrompt, draft string) ([]ResearchQuery, error) {
+	about := strings.TrimSpace(piecePrompt)
+	if about == "" {
+		about = "(none given)"
+	}
+	user := fmt.Sprintf("ABOUT THIS PIECE, FROM THE WRITER:\n%s\n\nTHE DRAFT:\n%s", about, draft)
+	var out struct {
+		Queries []ResearchQuery `json:"queries"`
+	}
+	if err := chain.Structured("planner", researchSystem, user, researchSchema, "research", &out); err != nil {
+		return nil, err
+	}
+	allowed := map[string]bool{}
+	for _, s := range ResearchSources {
+		allowed[s] = true
+	}
+	var keep []ResearchQuery
+	for _, q := range out.Queries {
+		q.Query = strings.TrimSpace(q.Query)
+		if q.Query != "" && allowed[q.Source] && len(keep) < 12 {
+			keep = append(keep, q)
+		}
+	}
+	return keep, nil
+}

@@ -602,6 +602,12 @@ extension Sync: WritingService {
         try await send("PUT", "/pieces/\(id)/runs/\(run)/findings/\(finding)", body: try json(["dismissed": dismissed]), timeout: 15)
     }
 
+    func researchQueries(id: String) async throws -> [ResearchQuery] {
+        struct Reply: Decodable { let queries: [ResearchQuery] }
+        let r: Reply = try await post("/pieces/\(id)/research/queries", body: Data("{}".utf8), timeout: 300)
+        return r.queries
+    }
+
     /// The editor reconsiders there and then: one model call.
     func reply(id: String, run: String, finding: String, text: String) async throws -> PieceRun {
         try await post("/pieces/\(id)/runs/\(run)/findings/\(finding)/replies", body: try json(["text": text]), timeout: 300)

@@ -250,3 +250,30 @@ func TestAPassIsToldTheWritersRulings(t *testing.T) {
 		t.Fatalf("the rulings were not sent:\n%s", c.user)
 	}
 }
+
+// Fact-checking starts from the draft alone: the model proposes what to
+// look up in Fly's Slack, Slab and Discourse, and for which claim. No
+// internal text goes to it at this step.
+func TestResearchQueriesComeFromTheDraftAlone(t *testing.T) {
+	draft := "Vault ran Raft, and petsem's discharge says worker X hosts app Y."
+	c := &workshopChain{reply: map[string]any{"queries": []map[string]any{
+		{"query": "petsem tkdb discharge", "source": "slack", "claim": "petsem's discharge says worker X hosts app Y."},
+		{"query": "vault consul storage backend", "source": "slab", "claim": "Vault ran Raft"},
+		{"query": "x", "source": "helpscout", "claim": "Vault ran Raft"},
+		{"query": "", "source": "slab", "claim": "Vault ran Raft"},
+	}}}
+	got, err := ResearchQueries(c, "For engineers.", draft)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[0].Source != "slack" || got[1].Query != "vault consul storage backend" {
+		t.Fatalf("only Slack, Slab and Discourse queries with words survive: %+v", got)
+	}
+	if !strings.Contains(c.user, draft) || !strings.Contains(c.user, "For engineers.") {
+		t.Fatalf("the call: %s", c.user)
+	}
+	enum := c.schema["properties"].(map[string]any)["queries"].(map[string]any)["items"].(map[string]any)["properties"].(map[string]any)["source"].(map[string]any)["enum"]
+	if len(enum.([]string)) != 3 {
+		t.Fatalf("sources: %v", enum)
+	}
+}

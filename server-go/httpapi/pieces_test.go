@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/mjbraun/chiron/server/roles"
 	"github.com/mjbraun/chiron/server/writing"
 )
 
@@ -399,6 +400,35 @@ func TestAnAnswerWithoutAModelIsKept(t *testing.T) {
 	w := do(t, s, "POST", "/pieces/"+p.ID+"/runs/"+run.ID+"/findings/f1/replies", `{"text":"It is emphatic on purpose."}`, "")
 	got := decode[writing.Run](t, w.Body.Bytes()).Findings[0]
 	if w.Code != http.StatusOK || len(got.Thread) != 2 || !strings.Contains(got.Thread[1].Text, "[stub]") {
+		t.Fatalf("stub: %d %s", w.Code, w.Body)
+	}
+}
+
+// A fact-check's searches are proposed from the piece's draft.
+func TestAFactCheckProposesSearches(t *testing.T) {
+	s := newServer(t, "")
+	s.chain = &cannedChain{payload: map[string]any{"queries": []map[string]any{{"query": "petsem tkdb", "source": "slack", "claim": "tkdb"}}}}
+	p := newPiece(t, s, "petsem")
+	do(t, s, "PUT", "/pieces/"+p.ID, `{"base_version":1,"text":"tkdb says so."}`, "")
+	w := do(t, s, "POST", "/pieces/"+p.ID+"/research/queries", "", "")
+	if w.Code != http.StatusOK {
+		t.Fatalf("queries: %d %s", w.Code, w.Body)
+	}
+	got := decode[struct{ Queries []roles.ResearchQuery }](t, w.Body.Bytes()).Queries
+	if len(got) != 1 || got[0].Query != "petsem tkdb" {
+		t.Fatalf("queries: %s", w.Body)
+	}
+}
+
+// Without a model, drive mode proposes the piece's title on each source.
+func TestAFactCheckWithoutAModelSearchesTheTitle(t *testing.T) {
+	t.Setenv("CHIRON_DRIVE", "1")
+	s := newServer(t, "")
+	s.chain = &capturingFail{}
+	p := newPiece(t, s, "petsem")
+	w := do(t, s, "POST", "/pieces/"+p.ID+"/research/queries", "", "")
+	got := decode[struct{ Queries []roles.ResearchQuery }](t, w.Body.Bytes()).Queries
+	if w.Code != http.StatusOK || len(got) != 3 || got[0].Query != "petsem" {
 		t.Fatalf("stub: %d %s", w.Code, w.Body)
 	}
 }

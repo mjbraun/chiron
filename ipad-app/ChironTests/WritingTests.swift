@@ -1,3 +1,5 @@
+import Combine
+import UIKit
 import XCTest
 @testable import Chiron
 
@@ -93,6 +95,8 @@ final class FakeWriter: WritingService {
         return n
     }
     func deleteNote(id: String, note: String) async throws { notes.removeAll { $0.id == note } }
+    var queries: [ResearchQuery] = []
+    func researchQueries(id: String) async throws -> [ResearchQuery] { queries }
     var reviews: [(String, String)] = []
     func addReview(id: String, name: String, text: String) async throws -> PieceRun {
         reviews.append((name, text))
@@ -466,5 +470,50 @@ final class WritingTests: XCTestCase {
         let library = Library(storage: storage, service: fake, writer: w)
         await library.newPiece(titled: "A new post")
         XCTAssertEqual(library.piece?.title, "A new post")
+    }
+}
+
+/// Selecting text in the draft must not restyle it: a restyle mid-drag
+/// lays the text out again and the selection jumps (seen on the Mac).
+@MainActor
+final class PieceEditorTests: XCTestCase {
+    func testASelectionChangeDoesNotRedrawThePiece() async {
+        let s = PieceSession(id: "piece-0000abcd", title: "x", service: FakeWriter())
+        var redraws = 0
+        let sub = s.objectWillChange.sink { redraws += 1 }
+        s.selection = NSRange(location: 3, length: 9)
+        XCTAssertEqual(redraws, 0)
+        sub.cancel()
+    }
+
+    func testPaintingTheSameFindingsAgainLeavesTheTextAlone() async {
+        let w = FakeWriter()
+        w.findings = { _ in [Finding(id: "f1", quote: "really", occurrence: 0, problem: "filler")] }
+        let s = PieceSession(id: w.piece.id, title: "x", service: w)
+        s.saveDelay = 0
+        s.pollEvery = 0
+        await s.load()
+        s.edit("It is really fast.")
+        await s.runPass("sanding")
+        let c = PieceEditor.Coordinator(piece: s)
+        let tv = UITextView()
+        tv.text = s.text
+        c.view = tv
+        c.paint()
+        let counter = EditCounter()
+        tv.textStorage.delegate = counter
+        c.paint()
+        c.paint()
+        XCTAssertEqual(counter.edits, 0, "nothing changed, so nothing is restyled")
+        s.select(nil)
+        c.paint()
+        XCTAssertGreaterThan(counter.edits, 0, "a change of finding restyles")
+    }
+}
+
+final class EditCounter: NSObject, NSTextStorageDelegate {
+    var edits = 0
+    func textStorage(_ textStorage: NSTextStorage, didProcessEditing editedMask: NSTextStorage.EditActions, range: NSRange, changeInLength: Int) {
+        edits += 1
     }
 }

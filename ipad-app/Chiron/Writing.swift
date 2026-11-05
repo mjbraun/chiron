@@ -166,6 +166,13 @@ struct WritingSettings: Codable, Equatable {
     var passes: [WritingPass]
 }
 
+/// One search a fact-check runs, and the claim of the draft it checks.
+struct ResearchQuery: Codable, Equatable {
+    let query: String
+    let source: String
+    let claim: String
+}
+
 /// A blind comparison's answer: "a", "b" or "neither", and why.
 struct CompareVerdict: Codable, Equatable {
     let better: String
@@ -188,6 +195,7 @@ protocol WritingService: AnyObject {
     func note(id: String, note: String) async throws -> PieceNote
     func deleteNote(id: String, note: String) async throws
     func addReview(id: String, name: String, text: String) async throws -> PieceRun
+    func researchQueries(id: String) async throws -> [ResearchQuery]
     func compare(piece: String, a: String, b: String) async throws -> CompareVerdict
     func writingSettings() async throws -> WritingSettings
     func putWritingSettings(_ settings: WritingSettings) async throws -> WritingSettings

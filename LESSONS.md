@@ -154,6 +154,23 @@ symptom, the cause, what to do. Add to it in the same commit as the fix.
   runs and says so, and the findings panel shows errors itself. Close
   and reopen a piece after deleting runs from a shell.
 
+- **The draft's selection jiggled on the Mac (2026-11-05).** Every step
+  of a drag published the selection, SwiftUI redrew the editor, and the
+  redraw restyled the whole text storage to lay the findings over it;
+  the text view laid itself out again under the drag. The selection is
+  no longer published, and the findings are repainted only when what
+  they cover changes.
+- **The Mac test bundle would not run after Xcode 27.2 (2026-11-05).**
+  "My Mac's macOS 27.0.1 doesn't match ChironTests's macOS 27.2
+  deployment target": with no MACOSX_DEPLOYMENT_TARGET set, a Catalyst
+  target takes the SDK's own version. project.yml now pins it to 26.0.
+- **fly-search from the Mac app hung in `uv run` (2026-11-05).** Under
+  the test runner, `uv run --project` held its cache lock and waited on
+  the network forever before starting fly-search; the same command in a
+  shell took two seconds. The app runs the checkout's
+  `.venv/bin/fly-search` directly, with a minimal environment that has
+  `~/.local/bin` (for `sprite`) on its PATH.
+
 ## Server and sprite
 
 - **Finishing a pretest went back to its first question (2026-09-27).**

@@ -26,7 +26,9 @@ final class PieceSession: ObservableObject, Identifiable {
     @Published private(set) var comparing = false
     @Published var verdict: CompareVerdict?
     /// The editor's selection, for a comparison's "after".
-    @Published var selection = NSRange(location: 0, length: 0)
+    /// Not published: it changes with every step of a drag, and a redraw
+    /// on each one restyles the text under the selection.
+    var selection = NSRange(location: 0, length: 0)
     /// The findings list beside the text (a sheet on the phone).
     @Published var findingsShown = true
     /// The sheets the writing view raises.
@@ -54,10 +56,14 @@ final class PieceSession: ObservableObject, Identifiable {
     private var saveTask: Task<Void, Never>?
     private var saving = false
 
-    init(id: String, title: String, service: WritingService) {
+    /// Fly's record, searched from the Mac; nil everywhere else.
+    let research: ResearchTool?
+
+    init(id: String, title: String, service: WritingService, research: ResearchTool? = nil) {
         self.id = id
         self.title = title
         self.service = service
+        self.research = research
     }
 
     // MARK: - Loading and saving
@@ -415,6 +421,93 @@ final class PieceSession: ObservableObject, Identifiable {
             self.error = "The editor could not reconsider it: \(error.localizedDescription). Your answer was kept."
             if let fresh = try? await service.run(id: id, run: r.id) { replace(fresh) }
             return false
+        }
+    }
+
+    // MARK: - Research (the Mac)
+
+    @Published var researchShown = false
+    /// Where a fact-check has got to, for the panel; nil when none runs.
+    @Published private(set) var researching: String?
+
+    /// The most a fact-check keeps of what it found, and of any one
+    /// document: the Accuracy pass reads it with the rest of the notes.
+    static let factCheckBudget = 300_000
+    static let factCheckDocument = 40_000
+
+    /// Hits fetched whole and kept as source notes, one each.
+    func keepSources(_ hits: [ResearchHit]) async -> Int {
+        guard let tool = research else { return 0 }
+        var kept = 0
+        for (i, hit) in hits.enumerated() {
+            researching = "Fetching \(i + 1) of \(hits.count): \(hit.title)"
+            do {
+                let text = try await tool.fetch(hit)
+                if await addNote(title: "\(hit.sourceName): \(hit.title)", kind: "source", text: FlySearchOutput.note(hit, text)) {
+                    kept += 1
+                }
+            } catch {
+                self.error = "\(hit.title) could not be fetched: \(error.localizedDescription)"
+            }
+        }
+        researching = nil
+        return kept
+    }
+
+    /// Check the draft's facts against Fly's record: the model proposes
+    /// searches from the draft alone, the Mac runs them and keeps what
+    /// they find as one source note, and the Accuracy pass reads it.
+    func factCheck() async {
+        guard let tool = research else { return }
+        await flush()
+        do {
+            researching = "Choosing what to look up"
+            let queries = try await service.researchQueries(id: id)
+            var text = "Fact-check research for \"\(title)\", fetched with fly-search on \(Date().formatted(date: .abbreviated, time: .shortened)).\n"
+            var seen = Set<String>()
+            var budget = Self.factCheckBudget
+            var found = 0
+            for (i, q) in queries.enumerated() where budget > 0 {
+                researching = "Searching \(i + 1) of \(queries.count): \(q.query)"
+                text += "\n\n=== Search: \(q.query) (\(q.source)) - checks: \(q.claim)\n"
+                let hits: [ResearchHit]
+                do { hits = try await tool.search(q.source, q.query) } catch {
+                    text += "(the search failed: \(error.localizedDescription))\n"
+                    continue
+                }
+                if hits.isEmpty { text += "(nothing found)\n" }
+                for hit in hits.prefix(2) where !seen.contains(hit.id) && budget > 0 {
+                    seen.insert(hit.id)
+                    let body: String
+                    if hit.source == "slack" {
+                        // A Slack hit's message is what was found; its whole
+                        // thread is fetched only when the message is short.
+                        body = hit.snippet.count > 400 ? hit.snippet : ((try? await tool.fetch(hit)) ?? hit.snippet)
+                    } else {
+                        guard let doc = try? await tool.fetch(hit) else { continue }
+                        body = doc
+                    }
+                    let piece = String(FlySearchOutput.note(hit, body).prefix(min(Self.factCheckDocument, budget)))
+                    text += "\n--- \(hit.sourceName): \(hit.title)\n\(piece)\n"
+                    budget -= piece.count
+                    found += 1
+                }
+            }
+            guard found > 0 else {
+                researching = nil
+                error = "The fact-check found nothing in Slack, Slab or Discourse to check against."
+                return
+            }
+            researching = "Keeping what was found"
+            guard await addNote(title: "Fact-check research, \(Date().formatted(date: .abbreviated, time: .omitted))", kind: "source", text: text) else {
+                researching = nil
+                return
+            }
+            researching = nil
+            await runPass("accuracy")
+        } catch {
+            researching = nil
+            self.error = "The fact-check could not start: \(error.localizedDescription)"
         }
     }
 

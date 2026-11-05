@@ -364,6 +364,31 @@ func (s *Server) handleCompare(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, v)
 }
 
+// handleResearchQueries proposes the searches a fact-check runs. The
+// searches themselves run on the Mac, which holds the credentials for
+// Fly's Slack, Slab and Discourse; what they find comes back as a note.
+func (s *Server) handleResearchQueries(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.piece(w, r)
+	if !ok {
+		return
+	}
+	qs, err := roles.ResearchQueries(s.chain, p.Prompt, p.Text)
+	if err != nil && driveEnabled() && !s.chain.Status().Connected {
+		qs, err = nil, nil
+		for _, src := range roles.ResearchSources {
+			qs = append(qs, roles.ResearchQuery{Query: p.Title, Source: src, Claim: "[stub] the piece's title"})
+		}
+	}
+	if err != nil {
+		writeError(w, http.StatusBadGateway, "no searches proposed: %v", err)
+		return
+	}
+	if qs == nil {
+		qs = []roles.ResearchQuery{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"queries": qs})
+}
+
 func (s *Server) handleWritingSettingsGet(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, writing.LoadSettings(s.writingSettingsDir()))
 }

@@ -94,6 +94,15 @@ final class Library: ObservableObject {
     let service: ChironService
     /// What the writing side talks to.
     let writer: WritingService
+    /// Fly's record, searched with fly-search: only on the Mac, where the
+    /// tool and its credentials are.
+    var research: ResearchTool? = {
+        #if targetEnvironment(macCatalyst)
+        return FlySearchTool.standard()
+        #else
+        return nil
+        #endif
+    }()
     private var sessions: [String: BookSession] = [:]
     let storage: URL
 
@@ -726,7 +735,7 @@ final class Library: ObservableObject {
     // MARK: - Writing
 
     private func openPiece(id: String, title: String) async {
-        let p = PieceSession(id: id, title: title, service: writer)
+        let p = PieceSession(id: id, title: title, service: writer, research: research)
         piece = p
         activeSubjectID = id
         shelfError = nil

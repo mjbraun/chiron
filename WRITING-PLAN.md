@@ -61,6 +61,13 @@ supplies wording and never praises.
   beside the draft (never its other drafts), up to a budget; the
   Accuracy pass checks the draft's facts against them. Wording quoted
   from a source is the source's, so it is not struck.
+- **Fly's record, from the Mac.** On the Mac only, a piece can be
+  researched with fly-search (Slack, Slab and Discourse, which fly-search
+  treats as internal and trusted-ish; Slack on the writer's own token),
+  and what is kept becomes source notes. Fact-check against Fly: the
+  model proposes searches from the draft alone, the Mac runs them, what
+  they find is kept as one source note, and the Accuracy pass reads it.
+  Admin, support, billing and logs never leave the Mac.
 - **Runs are background jobs.** A pass on a long piece takes minutes on
   the sprite, so it runs as a job the app polls, holding the sprite
   awake like a book's generation does.

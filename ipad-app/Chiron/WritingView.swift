@@ -32,6 +32,9 @@ struct WritingView: View {
         .sheet(isPresented: $piece.reviewShown) {
             ReviewSheet(piece: piece)
         }
+        .sheet(isPresented: $piece.researchShown) {
+            ResearchSheet(piece: piece)
+        }
         .sheet(isPresented: $piece.settingsShown, onDismiss: { Task { await piece.reloadPasses() } }) {
             WritingSettingsView(service: piece.service)
         }
@@ -53,6 +56,17 @@ struct WritingView: View {
                 }
                 Button { piece.reviewShown = true } label: {
                     Label("Add a review", systemImage: "text.bubble")
+                }
+                if piece.research != nil {
+                    Section("Fly's record (this Mac)") {
+                        Button { piece.researchShown = true } label: {
+                            Label("Research with fly-search", systemImage: "magnifyingglass")
+                        }
+                        Button { Task { await piece.factCheck() } } label: {
+                            Label("Fact-check against Fly", systemImage: "checkmark.seal")
+                        }
+                        .disabled(piece.researching != nil || piece.running)
+                    }
                 }
                 Button { piece.settingsShown = true } label: {
                     Label("Edit the passes and prompt", systemImage: "slider.horizontal.3")
@@ -166,6 +180,7 @@ struct PieceEditor: UIViewRepresentable {
         c.piece = piece
         if tv.text != piece.text {
             let sel = tv.selectedRange
+            c.repaint()
             tv.text = piece.text
             let len = (piece.text as NSString).length
             tv.selectedRange = NSRange(location: min(sel.location, len), length: 0)
@@ -183,6 +198,9 @@ struct PieceEditor: UIViewRepresentable {
         var piece: PieceSession
         weak var view: UITextView?
         var shownFinding: String?
+        /// What was last laid over the text, so a redraw that changes
+        /// none of it leaves the text alone.
+        private var painted: [String]?
 
         init(piece: PieceSession) { self.piece = piece }
 
@@ -209,6 +227,9 @@ struct PieceEditor: UIViewRepresentable {
             }
         }
 
+        /// Forget what was painted: the text was replaced underneath it.
+        func repaint() { painted = nil }
+
         /// Lay the findings over the text. Left alone while the keyboard
         /// is composing (marked text), which restyling would break.
         func paint() {
@@ -218,6 +239,9 @@ struct PieceEditor: UIViewRepresentable {
             let found: [(NSRange, Bool)] = MainActor.assumeIsolated {
                 piece.findings.filter { !$0.isWithdrawn }.compactMap { f in piece.located(f.id).map { ($0, f.id == piece.selected) } }
             }
+            let signature = ["\(storage.length)"] + found.map { "\($0.0.location),\($0.0.length),\($0.1)" }
+            guard signature != painted else { return }
+            painted = signature
             storage.beginEditing()
             storage.removeAttribute(.backgroundColor, range: all)
             storage.removeAttribute(.underlineStyle, range: all)
@@ -246,6 +270,14 @@ struct FindingsPanel: View {
                 Section {
                     Text(err).font(.footnote).foregroundStyle(.red)
                         .accessibilityIdentifier("findings-error")
+                }
+            }
+            if let step = piece.researching {
+                Section {
+                    HStack(spacing: 8) {
+                        ProgressView()
+                        Text(step).font(.callout).foregroundStyle(.secondary)
+                    }
                 }
             }
             if piece.runs.isEmpty {
@@ -681,6 +713,91 @@ struct ReviewSheet: View {
             }
         }
         .presentationSizing(.form)
+    }
+}
+
+/// Search Fly's Slack, Slab and Discourse from the Mac, and keep what is
+/// useful beside the draft as source notes.
+struct ResearchSheet: View {
+    @ObservedObject var piece: PieceSession
+    @Environment(\.dismiss) private var dismiss
+    @State private var source = "slab"
+    @State private var query = ""
+    @State private var hits: [ResearchHit] = []
+    @State private var picked = Set<String>()
+    @State private var searching = false
+    @State private var problem: String?
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    Picker("Where", selection: $source) {
+                        Text("Slab").tag("slab")
+                        Text("Discourse").tag("discourse")
+                        Text("Slack").tag("slack")
+                    }
+                    .pickerStyle(.segmented)
+                    HStack {
+                        TextField("Search", text: $query)
+                            .onSubmit { Task { await search() } }
+                            .accessibilityLabel("Research query")
+                        Button("Search") { Task { await search() } }
+                            .disabled(searching || query.trimmingCharacters(in: .whitespaces).isEmpty)
+                    }
+                } footer: {
+                    Text("Runs fly-search on this Mac. What you keep goes to the piece as a source note, on the sprite with the rest of the piece.")
+                }
+                if searching { ProgressView() }
+                if let problem { Text(problem).font(.footnote).foregroundStyle(.red) }
+                ForEach(hits) { h in
+                    Button {
+                        if picked.contains(h.id) { picked.remove(h.id) } else { picked.insert(h.id) }
+                    } label: {
+                        HStack(alignment: .top) {
+                            Image(systemName: picked.contains(h.id) ? "checkmark.circle.fill" : "circle")
+                                .foregroundStyle(picked.contains(h.id) ? Color.accentColor : .secondary)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(h.title).font(.callout.weight(.semibold)).lineLimit(2)
+                                Text("\(h.place) · \(h.date)").font(.caption).foregroundStyle(.secondary)
+                                if !h.snippet.isEmpty {
+                                    Text(h.snippet).font(.caption).lineLimit(4)
+                                }
+                            }
+                        }
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .navigationTitle("Research")
+            .toolbarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Keep \(picked.count)") {
+                        let chosen = hits.filter { picked.contains($0.id) }
+                        dismiss()
+                        Task { _ = await piece.keepSources(chosen) }
+                    }
+                    .disabled(picked.isEmpty)
+                }
+            }
+        }
+        .presentationSizing(.page)
+    }
+
+    private func search() async {
+        guard let tool = piece.research else { return }
+        searching = true
+        problem = nil
+        defer { searching = false }
+        do {
+            hits = try await tool.search(source, query.trimmingCharacters(in: .whitespaces))
+            picked = []
+            if hits.isEmpty { problem = "Nothing found." }
+        } catch {
+            problem = error.localizedDescription
+        }
     }
 }
 
