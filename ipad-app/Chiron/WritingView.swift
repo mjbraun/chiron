@@ -46,6 +46,7 @@ struct WritingView: View {
                 Label("Bookshelf", systemImage: "books.vertical")
             }
             .accessibilityLabel("Bookshelf")
+            .help("Back to the library")
         }
         ToolbarItemGroup(placement: .topBarTrailing) {
             Menu {
@@ -79,26 +80,32 @@ struct WritingView: View {
                 }
             }
             .accessibilityLabel("Passes")
+            .help(piece.running ? "A pass is running. Passes, reviews, and the global prompt" : "Run a pass, add a review, or edit the passes and the global prompt")
             Button { piece.previous() } label: { Label("Previous finding", systemImage: "chevron.up") }
                 .keyboardShortcut("[", modifiers: .command)
                 .disabled(piece.findings.isEmpty)
+                .help("Previous finding (⌘[)")
             Button { piece.next() } label: { Label("Next finding", systemImage: "chevron.down") }
                 .keyboardShortcut("]", modifiers: .command)
                 .disabled(piece.findings.isEmpty)
+                .help("Next finding (⌘])")
             Button { piece.compareShown = true } label: {
                 Label("Compare blind", systemImage: "arrow.left.arrow.right")
             }
             .keyboardShortcut("b", modifiers: [.command, .shift])
+            .help("Compare a rewrite with the original, blind: a fresh model does not know which is new (⇧⌘B)")
         }
         ToolbarSpacer(.fixed, placement: .topBarTrailing)
         ToolbarItemGroup(placement: .topBarTrailing) {
             Button { piece.aboutShown = true } label: {
                 Label("About this piece", systemImage: "info.circle")
             }
+            .help("Title, this piece's prompt, and major revisions")
             Button { piece.findingsShown.toggle() } label: {
                 Label("Findings", systemImage: "sidebar.right")
             }
             .keyboardShortcut("i", modifiers: [.command, .option])
+            .help("Show or hide the findings (⌥⌘I)")
             RequestButton()
         }
     }
@@ -430,11 +437,13 @@ struct FindingRow: View {
                         .buttonStyle(.borderedProminent).controlSize(.small)
                         .disabled(!piece.canFix(finding.id))
                         .accessibilityIdentifier("apply-\(finding.id)")
+                        .help("Make this change to the finding's words, and only those")
                 }
             }
             if let last = piece.lastFix, last.finding == finding.id, piece.text == last.after {
                 Button("Undo the fix") { Task { await piece.undoFix() } }
                     .buttonStyle(.bordered).controlSize(.small)
+                    .help("Put the words back as they were")
             }
             if on {
                 VStack(alignment: .leading, spacing: 6) {
@@ -456,17 +465,20 @@ struct FindingRow: View {
                             .buttonStyle(.bordered).controlSize(.small)
                             .disabled(answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || piece.reconsidering != nil)
                             .accessibilityIdentifier("reply-\(finding.id)")
+                            .help("Send your answer; the editor reconsiders the finding, and later passes are told")
                         }
                     }
                 }
                 HStack {
                     Button("Compare blind") { piece.compareShown = true }
                         .buttonStyle(.bordered).controlSize(.small)
+                        .help("Compare your rewrite of this with the original, blind")
                     Spacer()
                     Button(role: .destructive) {
                         Task { await piece.dismiss(finding.id) }
                     } label: { Text("Dismiss") }
                         .buttonStyle(.bordered).controlSize(.small).tint(.red)
+                        .help("Drop this finding from the list")
                 }
             }
         }

@@ -75,6 +75,7 @@ struct ItemFlowView: View {
                     }
                     .buttonStyle(.plain)
                     .foregroundStyle(.secondary)
+                    .help("Back to the chapter; answers given so far are discarded")
                 }
                 Text(title).font(Typography.serif(24, weight: .semibold, relativeTo: .title2))
                 Text(subtitle).font(.callout).foregroundStyle(.secondary)
@@ -238,6 +239,7 @@ struct ItemFlowView: View {
                     .foregroundStyle(.secondary)
                     .hoverEffect()
                     .accessibilityHint("Say what looks wrong with the question or its answer")
+                    .help("Say what looks wrong with the question or its answer")
                 }
             }
         }
@@ -517,6 +519,7 @@ struct ContentsList: View {
                             } label: {
                                 Label("Keep on this iPad", systemImage: "arrow.down.circle")
                             }
+                            .help("Download every chapter and picture, to read with no server")
                         case .keeping(let done, let total):
                             HStack(spacing: 10) {
                                 ProgressView(value: Double(done), total: Double(max(total, 1)))

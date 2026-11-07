@@ -65,6 +65,7 @@ struct Palette: View {
                                     .buttonStyle(.glass)
                                     .glassEffectID("colour-\(c.rawValue)", in: palette)
                                     .accessibilityLabel("\(c.rawValue) pen")
+                                    .help("\(c.rawValue.capitalized) pen")
                                     .accessibilityAddTraits(session.penColor == c ? .isSelected : [])
                                 }
                             } else {
@@ -76,6 +77,7 @@ struct Palette: View {
                                 .buttonStyle(.glass)
                                 .glassEffectID("colour-\(session.penColor.rawValue)", in: palette)
                                 .accessibilityLabel("Pen color")
+                                .help("Pen color")
                                 .accessibilityValue(session.penColor.rawValue)
                             }
                         }
@@ -93,6 +95,7 @@ struct Palette: View {
                 .glassEffectID("undo", in: palette)
                 .disabled(!session.canUndo)
                 .accessibilityLabel("Undo")
+                .help("Undo")
             }
         }
         .onChange(of: session.tool) { choosingColour = false }
@@ -121,6 +124,7 @@ struct Palette: View {
         }
         .glassEffectID(tool.rawValue, in: palette)
         .accessibilityLabel(label)
+        .help(label)
         .accessibilityAddTraits(session.tool == tool ? .isSelected : [])
         if session.tool == tool {
             button.buttonStyle(.glassProminent)

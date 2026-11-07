@@ -150,25 +150,30 @@ struct DocumentReaderView: View {
                             Label("Bookshelf", systemImage: "books.vertical")
                         }
                         .accessibilityLabel("Bookshelf")
+                        .help("Back to the library")
                     }
                     ToolbarItem(placement: .topBarTrailing) {
                         Button { doc.undo() } label: { Label("Undo", systemImage: "arrow.uturn.backward") }
                             .disabled(!doc.canUndo)
                             .accessibilityLabel("Undo")
+                            .help("Undo the last stroke")
                     }
                     ToolbarSpacer(.fixed, placement: .topBarTrailing)
                     ToolbarItemGroup(placement: .topBarTrailing) {
                         Button { doc.tool = .select } label: { Label("Select", systemImage: "character.cursor.ibeam") }
                             .tint(doc.tool == .select ? .accentColor : .secondary)
                             .accessibilityLabel("Select")
+                            .help("Select text")
                             .accessibilityAddTraits(doc.tool == .select ? .isSelected : [])
                         Button { doc.tool = .pen } label: { Label("Pen", systemImage: "pencil.tip") }
                             .tint(doc.tool == .pen ? .accentColor : .secondary)
                             .accessibilityLabel("Pen")
+                            .help("Pen")
                             .accessibilityAddTraits(doc.tool == .pen ? .isSelected : [])
                         Button { doc.tool = .eraser } label: { Label("Eraser", systemImage: "eraser") }
                             .tint(doc.tool == .eraser ? .accentColor : .secondary)
                             .accessibilityLabel("Eraser")
+                            .help("Eraser")
                             .accessibilityAddTraits(doc.tool == .eraser ? .isSelected : [])
                     }
                     ToolbarSpacer(.fixed, placement: .topBarTrailing)

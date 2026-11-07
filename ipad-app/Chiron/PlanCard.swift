@@ -27,6 +27,7 @@ struct PlanCard: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Later") { library.planning = nil }
                         .accessibilityHint("Keeps the draft on the shelf to come back to")
+                        .help("Keep the draft on the shelf to come back to")
                 }
                 ToolbarItem(placement: .topBarLeading) {
                     // What was said here is often wanted elsewhere: handed to
@@ -34,6 +35,7 @@ struct PlanCard: View {
                     Button {
                         if let s = state { UIPasteboard.general.string = s.transcript }
                     } label: { Label("Copy the conversation", systemImage: "doc.on.doc") }
+                    .help("Copy the conversation (⇧⌘C)")
                     .keyboardShortcut("c", modifiers: [.command, .shift])
                     .disabled(state == nil)
                 }
@@ -41,6 +43,7 @@ struct PlanCard: View {
                     Button {
                         confirmingDiscard = true
                     } label: { Label("Discard", systemImage: "trash") }
+                    .help("Discard this draft")
                     .confirmationDialog("Discard this \(thing)?", isPresented: $confirmingDiscard, titleVisibility: .visible) {
                         Button("Discard the draft", role: .destructive) { Task { await library.discardDraft() } }
                         Button("Keep it", role: .cancel) {}

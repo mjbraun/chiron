@@ -200,6 +200,7 @@ struct TeachView: View {
                     Label("Bookshelf", systemImage: "books.vertical")
                 }
                 .accessibilityLabel("Bookshelf")
+                .help("Back to the library")
             }
         }
         .task { await teach.adoptRunningJob() }

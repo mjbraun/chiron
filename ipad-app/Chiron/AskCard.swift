@@ -40,6 +40,7 @@ struct AskCard: View {
                     .buttonStyle(.borderless)
                     .accessibilityLabel("Delete")
                     .accessibilityHint(isNote ? "Removes the note; the section it added stays" : "Removes the question and its highlight")
+                    .help(isNote ? "Delete the note; the section it added stays" : "Delete the question and its highlight")
                     .confirmationDialog(isNote ? "Delete this note?" : "Delete this question?",
                                         isPresented: $confirmingDelete, titleVisibility: .visible) {
                         Button(isNote ? "Delete the note" : "Delete the question and its highlight", role: .destructive) {
@@ -60,6 +61,7 @@ struct AskCard: View {
                 .buttonStyle(.borderless)
                 .accessibilityLabel("Close")
                 .keyboardShortcut(.cancelAction)
+                .help("Close (Esc)")
             }
 
             if let a = asking, let q = a.mark.question {

@@ -181,6 +181,7 @@ struct GeneratedLine: View {
                 .buttonStyle(.borderless)
                 .accessibilityLabel("About this answer")
                 .accessibilityHint("The model, the time and the prompt")
+                .help("About this answer: the model, the time and the prompt")
             }
         }
     }
