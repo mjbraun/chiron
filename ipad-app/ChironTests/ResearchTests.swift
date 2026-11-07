@@ -134,3 +134,38 @@ final class FlySearchToolTests: XCTestCase {
     }
 }
 #endif
+
+#if targetEnvironment(macCatalyst)
+/// Toolbar items are bar button items, which take no tooltip; the
+/// controls the bar draws for them are given one.
+@MainActor
+final class BarToolTipsTests: XCTestCase {
+    func testTheBarsControlsGetTheirHintOrLabelAsATooltip() throws {
+        let root = UIViewController()
+        let add = UIBarButtonItem(image: UIImage(systemName: "plus"), style: .plain, target: nil, action: nil)
+        add.accessibilityLabel = "Add to the library"
+        add.accessibilityHint = "Add to the library: capture, import, a link"
+        let refresh = UIBarButtonItem(image: UIImage(systemName: "arrow.clockwise"), style: .plain, target: nil, action: nil)
+        refresh.accessibilityLabel = "Refresh the library"
+        root.navigationItem.rightBarButtonItems = [add, refresh]
+        let nav = UINavigationController(rootViewController: root)
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = nav
+        window.makeKeyAndVisible()
+        window.layoutIfNeeded()
+        nav.navigationBar.layoutIfNeeded()
+        BarToolTips.sweep()
+
+        var tips: [String] = []
+        func collect(_ v: UIView) {
+            if let c = v as? UIControl, let t = c.toolTip { tips.append(t) }
+            v.subviews.forEach(collect)
+        }
+        collect(nav.navigationBar)
+        XCTAssertTrue(tips.contains("Add to the library: capture, import, a link"), "\(tips)")
+        XCTAssertTrue(tips.contains("Refresh the library"), "\(tips)")
+        window.isHidden = true
+    }
+}
+#endif

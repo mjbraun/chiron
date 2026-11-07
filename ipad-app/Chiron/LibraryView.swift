@@ -208,7 +208,7 @@ struct LibraryList: View {
                 } label: {
                     Label("View", systemImage: "line.3.horizontal.decrease.circle")
                 }
-                .help("Rows or dense rows, and the order")
+                .barHelp("Rows or dense rows, and the order")
             }
             if shelf != nil {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -218,7 +218,7 @@ struct LibraryList: View {
                         Label("Shelf", systemImage: "ellipsis.circle")
                     }
                     .accessibilityLabel("Shelf menu")
-                    .help("Rename or delete this shelf")
+                    .barHelp("Rename or delete this shelf")
                 }
             }
         }

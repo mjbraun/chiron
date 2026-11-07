@@ -46,7 +46,7 @@ struct WritingView: View {
                 Label("Bookshelf", systemImage: "books.vertical")
             }
             .accessibilityLabel("Bookshelf")
-            .help("Back to the library")
+            .barHelp("Back to the library")
         }
         ToolbarItemGroup(placement: .topBarTrailing) {
             Menu {
@@ -80,32 +80,32 @@ struct WritingView: View {
                 }
             }
             .accessibilityLabel("Passes")
-            .help(piece.running ? "A pass is running. Passes, reviews, and the global prompt" : "Run a pass, add a review, or edit the passes and the global prompt")
+            .barHelp(piece.running ? "A pass is running. Passes, reviews, and the global prompt" : "Run a pass, add a review, or edit the passes and the global prompt")
             Button { piece.previous() } label: { Label("Previous finding", systemImage: "chevron.up") }
                 .keyboardShortcut("[", modifiers: .command)
                 .disabled(piece.findings.isEmpty)
-                .help("Previous finding (⌘[)")
+                .barHelp("Previous finding (⌘[)")
             Button { piece.next() } label: { Label("Next finding", systemImage: "chevron.down") }
                 .keyboardShortcut("]", modifiers: .command)
                 .disabled(piece.findings.isEmpty)
-                .help("Next finding (⌘])")
+                .barHelp("Next finding (⌘])")
             Button { piece.compareShown = true } label: {
                 Label("Compare blind", systemImage: "arrow.left.arrow.right")
             }
             .keyboardShortcut("b", modifiers: [.command, .shift])
-            .help("Compare a rewrite with the original, blind: a fresh model does not know which is new (⇧⌘B)")
+            .barHelp("Compare a rewrite with the original, blind: a fresh model does not know which is new (⇧⌘B)")
         }
         ToolbarSpacer(.fixed, placement: .topBarTrailing)
         ToolbarItemGroup(placement: .topBarTrailing) {
             Button { piece.aboutShown = true } label: {
                 Label("About this piece", systemImage: "info.circle")
             }
-            .help("Title, this piece's prompt, and major revisions")
+            .barHelp("Title, this piece's prompt, and major revisions")
             Button { piece.findingsShown.toggle() } label: {
                 Label("Findings", systemImage: "sidebar.right")
             }
             .keyboardShortcut("i", modifiers: [.command, .option])
-            .help("Show or hide the findings (⌥⌘I)")
+            .barHelp("Show or hide the findings (⌥⌘I)")
             RequestButton()
         }
     }

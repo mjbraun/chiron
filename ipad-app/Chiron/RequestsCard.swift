@@ -78,7 +78,7 @@ struct RequestsCard: View {
                     Button { Task { await library.refreshRequests() } } label: {
                         Label("Refresh", systemImage: "arrow.clockwise")
                     }
-                    .help("Refresh the requests")
+                    .barHelp("Refresh the requests")
                 }
             }
             .task {
@@ -243,6 +243,6 @@ struct RequestButton: View {
         .keyboardShortcut("r", modifiers: [.command, .shift])
         .accessibilityValue(library.waitingOnReader > 0 ? "\(library.waitingOnReader) waiting on your answer" : "")
         .accessibilityHint("Ask the agent on the sprite to change the app")
-        .help(waiting ? "Request a change: the agent is waiting on your answer (⇧⌘R)" : "Request a change to the app (⇧⌘R)")
+        .barHelp(waiting ? "Request a change: the agent is waiting on your answer (⇧⌘R)" : "Request a change to the app (⇧⌘R)")
     }
 }

@@ -171,6 +171,14 @@ symptom, the cause, what to do. Add to it in the same commit as the fix.
   `.venv/bin/fly-search` directly, with a minimal environment that has
   `~/.local/bin` (for `sprite`) on its PATH.
 
+- **Toolbar buttons on the Mac showed no tooltip (2026-11-07).**
+  SwiftUI's `.help` gives a Catalyst control a tooltip, but toolbar items
+  become bar button items, which have none, and the help is dropped: the
+  accessibility tree showed `help` on the panel's buttons and nothing on
+  any toolbar button. Toolbar controls use `.barHelp`, which also sets
+  the hint, and `BarToolTips` (Mac only) sweeps the navigation bars once
+  a second and sets each bar control's `toolTip` from its hint or label.
+
 ## Server and sprite
 
 - **Finishing a pretest went back to its first question (2026-09-27).**

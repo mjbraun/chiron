@@ -17,6 +17,7 @@ struct ChironApp: App {
                     }
                     #if targetEnvironment(macCatalyst)
                     MacServices.register()
+                    BarToolTips.start()
                     #endif
                     #if DEBUG
                     KeyboardProbe.shared.start()
@@ -245,7 +246,7 @@ struct BookView: View {
                         Label("Bookshelf", systemImage: "books.vertical")
                     }
                     .accessibilityLabel("Bookshelf")
-                    .help("Back to the library")
+                    .barHelp("Back to the library")
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     ConnectionBadge(compact: true)
@@ -257,7 +258,7 @@ struct BookView: View {
                     }
                     .keyboardShortcut("c", modifiers: [.command, .shift])
                     .accessibilityLabel("Contents")
-                    .help("Contents (⇧⌘C)")
+                    .barHelp("Contents (⇧⌘C)")
                     // Who wrote the chapter: shown only for one a model wrote.
                     if session.chapterProvenance != nil {
                         Button { session.showAbout() } label: {
@@ -266,7 +267,7 @@ struct BookView: View {
                         .keyboardShortcut("i", modifiers: [.command, .shift])
                         .accessibilityLabel("About this chapter")
                         .accessibilityHint("The model that wrote it, when, and the prompt")
-                        .help("About this chapter: the model that wrote it, when, and the prompt (⇧⌘I)")
+                        .barHelp("About this chapter: the model that wrote it, when, and the prompt (⇧⌘I)")
                     }
                     RequestButton()
                     ShellButton()
@@ -283,7 +284,7 @@ struct BookView: View {
                         }
                         .disabled(session.previousChapter == nil || session.busy)
                         .accessibilityLabel("Previous chapter")
-                        .help("Previous chapter")
+                        .barHelp("Previous chapter")
                         Spacer()
                         Button {
                             Task { await session.turnTo(session.nextChapter) }
@@ -296,7 +297,7 @@ struct BookView: View {
                         .disabled(session.nextChapter == nil || session.busy)
                         .keyboardShortcut(.rightArrow, modifiers: .command)
                         .accessibilityLabel("Next chapter")
-                        .help("Next chapter (⌘→)")
+                        .barHelp("Next chapter (⌘→)")
                     }
                 }
                 if case .reading = session.screen, !session.readsAsIs, let chapter = session.chapter {
@@ -308,7 +309,7 @@ struct BookView: View {
                                 Label("Catch me up", systemImage: "arrow.uturn.backward.circle")
                             }
                             .disabled(session.busy)
-                            .help("Go back over what this chapter needs that you have not yet shown")
+                            .barHelp("Go back over what this chapter needs that you have not yet shown")
                         }
                         Spacer()
                         Button {
@@ -320,13 +321,13 @@ struct BookView: View {
                         .keyboardShortcut(.return, modifiers: .command)
                         .disabled(session.busy)
                         .accessibilityHint("\(chapter.check.count) questions, closed book")
-                        .help("\(chapter.check.count) questions, closed book (⌘↩)")
+                        .barHelp("\(chapter.check.count) questions, closed book (⌘↩)")
                         Button("Skip") {
                             Task { await session.skipCheck() }
                         }
                         .tint(.orange)
                         .disabled(session.busy)
-                        .help("Go on without taking the check")
+                        .barHelp("Go on without taking the check")
                     }
                 }
             }
@@ -402,11 +403,11 @@ struct BookshelfView: View {
                         Button {
                             Task { await library.refresh() }
                         } label: { Label("Refresh the library", systemImage: "arrow.clockwise") }
-                        .help("Refresh the library")
+                        .barHelp("Refresh the library")
                         Button {
                             library.settingsShown = true
                         } label: { Label("Server", systemImage: "gearshape") }
-                        .help("Servers, this device's key, and reading options")
+                        .barHelp("Servers, this device's key, and reading options")
                         RequestButton()
                         ShellButton()
                     }
@@ -502,7 +503,7 @@ struct BookshelfView: View {
         } label: {
             Label("Add to the library", systemImage: "plus")
         }
-        .help("Add to the library: capture, import, a link, a piece of writing, a shelf")
+        .barHelp("Add to the library: capture, import, a link, a piece of writing, a shelf")
         .disabled(!library.sync.connected)
     }
 }
@@ -751,7 +752,7 @@ struct ShellButton: View {
         }
         .keyboardShortcut("`", modifiers: [.command])
         .accessibilityLabel("Shell")
-        .help("A shell on the sprite (⌘`)")
+        .barHelp("A shell on the sprite (⌘`)")
     }
 }
 
