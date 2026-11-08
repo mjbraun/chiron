@@ -34,6 +34,11 @@ supplies wording and never praises.
   reconsiders it there and then, with the thread, and says it stands,
   is withdrawn or narrowed. Every later pass on the piece is told what
   the writer said, so the same point is not raised again.
+- **How to apply a pass.** Each pass carries a worked example: a before
+  and an after on text that is not the writer's, shown with its
+  findings and never sent to the model. The writer sees the technique
+  without seeing their own sentence rewritten (decided 2026-11-08 over a
+  sample revision on every finding).
 - **Rule 2 likewise.** No field for strengths; the global prompt forbids
   encouragement.
 - **Revisions.** Every pass run keeps the text it read, so findings

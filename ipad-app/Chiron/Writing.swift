@@ -158,6 +158,9 @@ struct WritingPass: Codable, Equatable, Identifiable, Hashable {
     var prompt: String
     /// The pass reads the piece's notes and sources beside the draft.
     var notes: Bool?
+    /// How the pass is applied: a before and an after, on text that is
+    /// not the writer's.
+    var example: String?
 }
 
 /// The writer's: the prompt every pass runs behind, and the passes.

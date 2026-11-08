@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import UniformTypeIdentifiers
 
 /// A piece open for writing: the writer's text, with the findings of the
 /// pass shown highlighted where they are, and beside it (a sheet on the
@@ -8,6 +9,7 @@ import UIKit
 struct WritingView: View {
     @EnvironmentObject var library: Library
     @ObservedObject var piece: PieceSession
+    @State private var exporting = false
 
     var body: some View {
         NavigationStack {
@@ -23,6 +25,8 @@ struct WritingView: View {
                         .inspectorColumnWidth(min: 280, ideal: 340, max: 460)
                 }
         }
+        .fileExporter(isPresented: $exporting, document: MarkdownFile(text: piece.markdown),
+                      contentType: MarkdownFile.type, defaultFilename: piece.title) { _ in }
         .sheet(isPresented: $piece.aboutShown) {
             PieceAboutSheet(piece: piece)
         }
@@ -97,6 +101,11 @@ struct WritingView: View {
         }
         ToolbarSpacer(.fixed, placement: .topBarTrailing)
         ToolbarItemGroup(placement: .topBarTrailing) {
+            Button { exporting = true } label: {
+                Label("Export as Markdown", systemImage: "square.and.arrow.up")
+            }
+            .keyboardShortcut("e", modifiers: [.command, .shift])
+            .barHelp("Export the piece as a Markdown file (⇧⌘E)")
             Button { piece.aboutShown = true } label: {
                 Label("About this piece", systemImage: "info.circle")
             }
@@ -301,6 +310,13 @@ struct FindingsPanel: View {
                         }
                     }
                     .accessibilityIdentifier("run-picker")
+                    if let example = piece.example {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("How to apply this pass").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                            Text(example).font(Typography.sans(13, relativeTo: .caption)).textSelection(.enabled)
+                        }
+                        .accessibilityIdentifier("pass-example")
+                    }
                     if run.running {
                         HStack(spacing: 8) {
                             ProgressView()
@@ -613,6 +629,23 @@ struct CompareSheet: View {
 
 private extension String {
     var isBlank: Bool { trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+}
+
+/// A piece as a Markdown file, for the save dialog.
+struct MarkdownFile: FileDocument {
+    static let type = UTType(filenameExtension: "md", conformingTo: .plainText) ?? .plainText
+    static var readableContentTypes: [UTType] { [type] }
+    var text: String
+
+    init(text: String) { self.text = text }
+
+    init(configuration: ReadConfiguration) throws {
+        text = String(decoding: configuration.file.regularFileContents ?? Data(), as: UTF8.self)
+    }
+
+    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
+        FileWrapper(regularFileWithContents: Data(text.utf8))
+    }
 }
 
 /// A note, read beside the draft.
@@ -928,6 +961,15 @@ struct PassEditor: View {
     var body: some View {
         Form {
             Section("Name") { TextField("Name", text: $pass.name) }
+            Section {
+                TextEditor(text: Binding(get: { pass.example ?? "" }, set: { pass.example = $0 }))
+                    .frame(minHeight: 90).font(Typography.serif(14))
+                    .accessibilityLabel("How to apply this pass")
+            } header: {
+                Text("How to apply it")
+            } footer: {
+                Text("A before and an after, on text that is not yours. Shown with the findings; never sent to the model.")
+            }
             Section {
                 Toggle("Reads the piece's notes", isOn: Binding(get: { pass.notes ?? false }, set: { pass.notes = $0 }))
             } footer: {

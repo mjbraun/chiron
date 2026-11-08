@@ -424,6 +424,25 @@ final class PieceSession: ObservableObject, Identifiable {
         }
     }
 
+    // MARK: - Export
+
+    /// The piece as a Markdown file: its title as the heading, unless the
+    /// draft opens on a heading of its own, and a final newline.
+    var markdown: String {
+        var body = text
+        while body.hasSuffix("\n") { body.removeLast() }
+        body += "\n"
+        let lead = body.drop { $0 == "\n" }
+        if lead.hasPrefix("# ") { return String(lead) }
+        return "# \(title)\n\n" + body
+    }
+
+    /// The worked example of the pass the shown run came from.
+    var example: String? {
+        guard let r = run, !r.isReview else { return nil }
+        return passes.first { $0.id == r.pass }?.example.flatMap { $0.isEmpty ? nil : $0 }
+    }
+
     // MARK: - Research (the Mac)
 
     @Published var researchShown = false

@@ -16,6 +16,10 @@ type Pass struct {
 	// Notes: the pass reads the piece's notes, sources and reviews beside
 	// the draft (never its other drafts), to check the draft against them.
 	Notes bool `json:"notes,omitempty"`
+	// Example shows how the pass is applied: a before and an after, on
+	// text that is not the writer's. It is shown with the findings, never
+	// sent to the model.
+	Example string `json:"example,omitempty"`
 }
 
 // Settings are the writer's: the prompt every pass runs behind, and the
@@ -41,6 +45,13 @@ func LoadSettings(dir string) Settings {
 	var s Settings
 	if err := readJSON(settingsPath(dir), &s); err != nil || len(s.Passes) == 0 {
 		return Settings{Global: DefaultGlobal, Passes: append([]Pass(nil), DefaultPasses...)}
+	}
+	// A default pass the writer kept, saved before passes had examples,
+	// takes the default's example; the writer's own edits stay.
+	for i := range s.Passes {
+		if s.Passes[i].Example == "" {
+			s.Passes[i].Example = defaultExamples[s.Passes[i].ID]
+		}
 	}
 	return s
 }

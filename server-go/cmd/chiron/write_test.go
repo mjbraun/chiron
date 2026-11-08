@@ -36,7 +36,9 @@ func (f *writeFake) serve(w http.ResponseWriter, r *http.Request) {
 	case key == "POST /pieces":
 		enc.Encode(map[string]any{"id": "piece-0000abcd", "title": "petsem", "version": 1})
 	case key == "GET /pieces/piece-0000abcd":
-		enc.Encode(map[string]any{"piece": map[string]any{"id": "piece-0000abcd", "version": 7}})
+		enc.Encode(map[string]any{"piece": map[string]any{"id": "piece-0000abcd", "version": 7, "title": "Why sbd", "text": "A block device.\n\nNot a filesystem."}})
+	case key == "GET /pieces/piece-0000ffff":
+		enc.Encode(map[string]any{"piece": map[string]any{"id": "piece-0000ffff", "title": "Ignored", "text": "# Its own heading\n\nBody"}})
 	case key == "PUT /pieces/piece-0000abcd":
 		enc.Encode(map[string]any{"id": "piece-0000abcd", "version": 8})
 	case key == "POST /pieces/piece-0000abcd/revisions":
@@ -182,5 +184,19 @@ func TestWriteUnrunForgetsTheRun(t *testing.T) {
 	}
 	if f.seen[len(f.seen)-1] != "DELETE /pieces/piece-0000abcd/runs/run-1" {
 		t.Fatalf("seen: %v", f.seen)
+	}
+}
+
+// A piece goes out as Markdown: its title as the heading, unless the
+// draft opens on a heading of its own.
+func TestWriteExportPrintsMarkdown(t *testing.T) {
+	c, _ := writeClient(t)
+	out, err := run(c, "write", []string{"export", "piece-0000abcd"}, nil)
+	if err != nil || out != "# Why sbd\n\nA block device.\n\nNot a filesystem.\n" {
+		t.Fatalf("export: %q %v", out, err)
+	}
+	out, _ = run(c, "write", []string{"export", "piece-0000ffff"}, nil)
+	if out != "# Its own heading\n\nBody\n" {
+		t.Fatalf("a draft with its own heading: %q", out)
 	}
 }

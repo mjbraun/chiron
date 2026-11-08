@@ -29,6 +29,7 @@ const writeUsage = `  chiron write new -title T [-file F] [-prompt P]
   chiron write revision ID [-note N]   mark the draft as it stands a revision
   chiron write passes                  the pass library, by id and name
   chiron write show ID                 the piece, its notes and its runs
+  chiron write export ID               the piece as Markdown, to stdout
   chiron pdf FILE [-title T]           put a PDF in the library
   chiron shelve ID -shelf NAME         file a row on a shelf, made if need be
 `
@@ -84,6 +85,20 @@ func (c *client) write(args []string) (string, error) {
 			fmt.Fprintf(&b, "%-20s %s%s\n", p.ID, p.Name, reads)
 		}
 		return b.String(), nil
+	case "export":
+		if len(args) < 2 {
+			return "", fmt.Errorf("%w: write export needs a piece id", errUsage)
+		}
+		var d struct {
+			Piece struct {
+				Title string `json:"title"`
+				Text  string `json:"text"`
+			} `json:"piece"`
+		}
+		if err := c.call("GET", "/pieces/"+args[1], nil, &d); err != nil {
+			return "", err
+		}
+		return markdown(d.Piece.Title, d.Piece.Text), nil
 	case "show":
 		if len(args) < 2 {
 			return "", fmt.Errorf("%w: write show needs a piece id", errUsage)
@@ -311,4 +326,14 @@ func (c *client) shelve(args []string) (string, error) {
 		return "", err
 	}
 	return fmt.Sprintf("%s is on %q (%s)\n", id, *name, shelf), nil
+}
+
+// markdown is a piece as a Markdown file: its title as the heading,
+// unless the draft opens on a heading of its own, and a final newline.
+func markdown(title, text string) string {
+	body := strings.TrimRight(text, "\n") + "\n"
+	if strings.HasPrefix(strings.TrimLeft(text, "\n"), "# ") {
+		return strings.TrimLeft(body, "\n")
+	}
+	return "# " + title + "\n\n" + body
 }

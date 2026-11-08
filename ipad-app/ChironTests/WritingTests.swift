@@ -396,6 +396,29 @@ final class WritingTests: XCTestCase {
         XCTAssertEqual(w.piece.text, s.text, "a fix is saved like typing")
     }
 
+    // MARK: - Export and examples
+
+    func testAPieceExportsAsMarkdown() async {
+        let w = FakeWriter()
+        let s = await session(w)
+        s.edit("A block device.\n\nNot a filesystem.\n\n\n")
+        XCTAssertEqual(s.markdown, "# Why sbd\n\nA block device.\n\nNot a filesystem.\n")
+        s.edit("# Its own heading\n\nBody")
+        XCTAssertEqual(s.markdown, "# Its own heading\n\nBody\n", "a draft with its own heading keeps it")
+    }
+
+    func testAPassesWorkedExampleIsShownWithItsFindings() async {
+        let w = FakeWriter()
+        w.settings.passes = [WritingPass(id: "sanding", name: "Sanding", prompt: "p", example: "Before: really fast\nAfter: fast")]
+        w.findings = { _ in [Finding(id: "f1", quote: "really", occurrence: 0, problem: "filler")] }
+        let s = await session(w)
+        s.edit("It is really fast.")
+        await s.runPass("sanding")
+        XCTAssertEqual(s.example, "Before: really fast\nAfter: fast")
+        await s.addReview(name: "r", text: "- x")
+        XCTAssertNil(s.example, "a review has no pass and no example")
+    }
+
     // MARK: - Notes and reviews
 
     /// A pass that reads the notes keeps saying so through an edit of the
