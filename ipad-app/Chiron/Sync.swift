@@ -98,8 +98,12 @@ final class Sync: ObservableObject, ChironService {
         Task { await probe() }
     }
 
+    /// Asks the server whether it is there. The timeout leaves room for a
+    /// cellular radio that has gone idle between probes to come back, find
+    /// the host and shake hands; three seconds did not, and the badge
+    /// flickered.
     func probe() async {
-        if let health: Health = try? await get("/health", timeout: 3) {
+        if let health: Health = try? await get("/health", timeout: 10) {
             connected = true
             llmConnected = health.llm.connected
             return
@@ -502,13 +506,33 @@ final class Sync: ObservableObject, ChironService {
         return (code, data)
     }
 
+    /// What a request's outcome says about the server, for the badge: an
+    /// answer of any status is the server there (a 404 is it speaking);
+    /// a refused connection, no network, or a gate without its server is
+    /// not; a timeout says nothing, since the server may be on the request.
+    static func reached(after error: Error?) -> Bool? {
+        guard let error else { return true }
+        if let s = error as? ServiceError, case .status(let code) = s { return !gatewayDown(code) }
+        if let e = error as? URLError {
+            switch e.code {
+            case .timedOut, .cancelled: return nil
+            default: return false
+            }
+        }
+        return nil
+    }
+
     private func perform<T: Decodable>(_ req: URLRequest) async throws -> T {
-        let (code, data) = try await Self.retrying { try await fetch(req) }
-        guard code == 200 else {
-            connected = false
-            throw ServiceError.status(code)
+        let answer: (Int, Data)
+        do {
+            answer = try await Self.retrying { try await fetch(req) }
+        } catch {
+            if let reached = Self.reached(after: error) { connected = reached }
+            throw error
         }
         connected = true
+        let (code, data) = answer
+        guard code == 200 else { throw ServiceError.status(code) }
         return try JSONDecoder().decode(T.self, from: data)
     }
 

@@ -65,3 +65,64 @@ final class SyncTests: XCTestCase {
         XCTAssertEqual(t.tries, 3, "one try per pause, and one more")
     }
 }
+
+/// A server on the other end of the shared session, answering by path.
+/// The badge turned orange on a 404 (the requests card asking for a
+/// build that does not exist yet, every fifteen seconds), and green again
+/// at the next health probe: an answer of any status is the server there.
+private final class StubServer: URLProtocol {
+    static let host = "stub.test"
+    static let answers: [String: (Int, String)] = [
+        "/health": (200, #"{"ok":true,"llm":{"connected":true}}"#),
+        "/builds/latest": (404, #"{"error":"no build yet"}"#),
+    ]
+
+    override class func canInit(with request: URLRequest) -> Bool { request.url?.host == host }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func stopLoading() {}
+
+    override func startLoading() {
+        guard let url = request.url, let client else { return }
+        let (code, body) = Self.answers[url.path] ?? (404, #"{"error":"not here"}"#)
+        let resp = HTTPURLResponse(url: url, statusCode: code, httpVersion: nil,
+                                   headerFields: ["Content-Type": "application/json"])!
+        client.urlProtocol(self, didReceive: resp, cacheStoragePolicy: .notAllowed)
+        client.urlProtocol(self, didLoad: Data(body.utf8))
+        client.urlProtocolDidFinishLoading(self)
+    }
+}
+
+@MainActor
+final class ConnectedBadgeTests: XCTestCase {
+    override func setUp() { URLProtocol.registerClass(StubServer.self) }
+    override func tearDown() { URLProtocol.unregisterClass(StubServer.self) }
+
+    func testAServerThatAnswersNoIsStillThere() async {
+        let sync = Sync()
+        let saved = sync.baseURL
+        defer { sync.baseURL = saved }
+        sync.baseURL = "http://\(StubServer.host)"
+        await sync.probe()
+        XCTAssertTrue(sync.connected, "the stub answers /health")
+
+        do {
+            _ = try await sync.latestBuild()
+            XCTFail("there is no build")
+        } catch ServiceError.status(let code) {
+            XCTAssertEqual(code, 404)
+        } catch {
+            XCTFail("the 404 comes through as a status: \(error)")
+        }
+        XCTAssertTrue(sync.connected, "a 404 is the server speaking; only not reaching it is offline")
+    }
+
+    /// What an outcome says about the server, for the badge.
+    func testWhatAnOutcomeSaysAboutTheServer() {
+        XCTAssertEqual(Sync.reached(after: nil), true, "an answer, whatever it says")
+        XCTAssertEqual(Sync.reached(after: ServiceError.status(404)), true)
+        XCTAssertEqual(Sync.reached(after: URLError(.cannotConnectToHost)), false)
+        XCTAssertEqual(Sync.reached(after: URLError(.notConnectedToInternet)), false)
+        XCTAssertEqual(Sync.reached(after: ServiceError.status(502)), false, "a gate without its server")
+        XCTAssertNil(Sync.reached(after: URLError(.timedOut)), "the server may be on it; the probe decides")
+    }
+}

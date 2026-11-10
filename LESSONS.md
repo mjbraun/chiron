@@ -5,6 +5,21 @@ symptom, the cause, what to do. Add to it in the same commit as the fix.
 
 ## iPad app
 
+- **The connection badge flickered orange and green on a good network
+  (2026-11-10).** The requests card asks the server for its latest app
+  build every fifteen seconds, the server answers 404 "no build yet"
+  (two thousand times in the log), and the transport counted any non-200
+  answer as the server being gone; the health probe, also every fifteen
+  seconds, then set it green again, so the badge alternated and looked
+  like a flaky link. The sign: `http 404: no build yet` lines in
+  `chiron-server.log` at the badge's cadence. `Sync.reached(after:)`
+  now reads an outcome for the badge: an answer of any status is the
+  server there, a refused connection, no network or a gate without its
+  server (502/503/504) is not, and a timeout says nothing. The probe's
+  own timeout went from three seconds to ten, which leaves a cellular
+  radio that idled between probes time to wake. `ConnectedBadgeTests`
+  stands a `URLProtocol` server up behind the shared session for this;
+  the pattern serves any test of the transport.
 - **A book past its pretest on the iPad opened on the pretest on the
   phone, again (2026-10-22).** The sprite's record of the Agent Auth book
   stopped at u4 "started": no `pretest` event, no `annotations/u4.json`,
