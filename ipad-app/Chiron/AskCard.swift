@@ -65,17 +65,30 @@ struct AskCard: View {
             }
 
             if let a = asking, let q = a.mark.question {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 10) {
-                        turn(question: q, answer: a.mark.answer, generated: a.mark.generated)
-                        ForEach(Array((a.mark.thread ?? []).enumerated()), id: \.offset) { _, t in
-                            Divider()
-                            turn(question: t.question, answer: t.answer, generated: t.generated)
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 10) {
+                            turn(0, question: q, answer: a.mark.answer, generated: a.mark.generated)
+                            ForEach(Array((a.mark.thread ?? []).enumerated()), id: \.offset) { i, t in
+                                Divider()
+                                turn(i + 1, question: t.question, answer: t.answer, generated: t.generated)
+                            }
                         }
                     }
+                    .frame(maxHeight: 360)
+                    .fixedSize(horizontal: false, vertical: true)
+                    // A follow-up lands at the end of a thread the box may
+                    // have scrolled away from: bring the new question to the
+                    // top of the box as it lands, and again as its answer
+                    // arrives under it, so the reader sees the question they
+                    // asked and the start of the answer.
+                    .onChange(of: a.mark.thread?.count) { _, _ in
+                        withAnimation { proxy.scrollTo(a.mark.thread?.count ?? 0, anchor: .top) }
+                    }
+                    .onChange(of: a.mark.history.count) { _, _ in
+                        withAnimation { proxy.scrollTo(a.mark.thread?.count ?? 0, anchor: .top) }
+                    }
                 }
-                .frame(maxHeight: 360)
-                .fixedSize(horizontal: false, vertical: true)
                 if a.busy {
                     HStack(spacing: 10) {
                         ProgressView()
@@ -124,10 +137,13 @@ struct AskCard: View {
         }
     }
 
+    /// One exchange; `index` is 0 for the first question, then the
+    /// thread's position plus one, and is the id the box scrolls to.
     @ViewBuilder
-    private func turn(question: String, answer: String?, generated: GeneratedCall? = nil) -> some View {
+    private func turn(_ index: Int, question: String, answer: String?, generated: GeneratedCall? = nil) -> some View {
         Text(question)
             .font(Typography.sans(17, weight: .semibold))
+            .id(index)
         if let answer {
             if isNote {
                 // The section is on the page; the card only says where.

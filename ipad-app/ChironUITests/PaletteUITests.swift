@@ -202,4 +202,25 @@ final class AskCardUITests: HarnessTestCase {
         try waitUntil("the question and its highlight to go") { try self.marks().isEmpty }
         XCTAssertNil(try state()["asking"])
     }
+
+    /// A follow-up lands at the end of a thread taller than the card's box;
+    /// the box scrolls to it, so the reader sees the question they just
+    /// asked and the start of its answer rather than the top of the thread.
+    func testFollowUpScrollsTheThreadToTheNewQuestion() throws {
+        try openBook()
+        let first = "What counts as sufficient scale here, and who decided that this was the threshold that mattered for the argument the chapter makes?"
+        try post("ask", ["text": "at sufficient scale", "question": first])
+        let more = (1...5).map {
+            "Follow-up \($0): and does the same threshold hold when the data is scarce, the model is small, or the task is one nobody has measured before?"
+        }
+        for q in more { try post("ask", ["text": "at sufficient scale", "question": q]) }
+        let asking = try XCTUnwrap(try state()["asking"] as? [String: Any])
+        XCTAssertEqual(asking["turns"] as? Int, 6, "every follow-up was answered")
+
+        let latest = app.staticTexts[more[more.count - 1]]
+        XCTAssertTrue(latest.waitForExistence(timeout: 5), "the latest question is in the card")
+        try waitUntil("the thread to scroll to the latest question") { latest.isHittable }
+        XCTAssertFalse(app.staticTexts[first].isHittable, "the first question scrolled out of the box")
+        try post("delete")
+    }
 }
