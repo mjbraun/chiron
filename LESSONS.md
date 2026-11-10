@@ -181,6 +181,18 @@ symptom, the cause, what to do. Add to it in the same commit as the fix.
 
 ## Server and sprite
 
+- **The author was a release behind for a day (2026-11-10).** Fable 5.2
+  came out on 2026-11-09 and the book kept writing on 5.1, because the
+  model was a constant in the binary, bumped by hand at each release.
+  `GET /v1/models` answers the sprite's Claude Code token (the
+  `ANTHROPIC_AUTH_TOKEN` the services carry) as a plain Bearer token, no
+  beta header, and lists a new model the day it ships. `llm.Latest` asks
+  it for the newest `claude-fable-*` every six hours (ten minutes after
+  a failure) and every role, the dev agent and handwriting follow;
+  `llm.BookModel` is only what the build knew, for a box with no
+  credentials. A test never reaches the network: a nil `Latest` is
+  `BookModel`, and `NewLatest` is nil without credentials.
+
 - **Finishing a pretest went back to its first question (2026-09-27).**
   After a failed gate the remediation chapter authored in the background
   (since 2026-09-28 nothing is written until the reader chooses: the

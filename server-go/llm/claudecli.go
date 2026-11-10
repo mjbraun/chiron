@@ -20,8 +20,10 @@ import (
 // There is no token-level schema enforcement here: the JSON contract is
 // prompt-enforced, extracted, and retried once.
 type ClaudeCLI struct {
-	// Model, when set, replaces BookModel for every role.
-	Model string
+	// Model, when set, is what every role runs on; otherwise Latest's
+	// answer, or BookModel without one.
+	Model  string
+	Latest *Latest
 	// ConfigDir, when set, is CLAUDE_CONFIG_DIR for every call: a
 	// directory of the server's own, so the user's hooks (which on the
 	// sprite call its control plane on every prompt) and any stale
@@ -57,18 +59,14 @@ func (c *ClaudeCLI) ModelFor(role string) string {
 	if c.Model != "" {
 		return c.Model
 	}
-	return BookModel
+	return c.Latest.Model()
 }
 
 func (c *ClaudeCLI) Status() Status {
 	if !c.available() {
 		return Status{Connected: false, Upstream: "claude-cli", Error: "`claude` not on PATH"}
 	}
-	model := c.Model
-	if model == "" {
-		model = BookModel
-	}
-	return Status{Connected: true, Upstream: "claude-cli", Model: model}
+	return Status{Connected: true, Upstream: "claude-cli", Model: c.ModelFor("")}
 }
 
 // Command builds the argv. Exported so the contract below can be tested without

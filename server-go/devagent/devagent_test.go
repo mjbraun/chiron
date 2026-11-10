@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/mjbraun/chiron/server/devreq"
+	"github.com/mjbraun/chiron/server/llm"
 )
 
 // A scripted stand-in for git, claude, make: records every call, answers
@@ -17,6 +18,7 @@ type fakeExec struct {
 	answer map[string]string // "git log" -> output; "!make test" -> fails with that output
 	stream []string          // claude's stream-json lines
 	pause  time.Duration     // how long claude takes
+	argv   [][]string        // every Stream call's arguments
 }
 
 func (f *fakeExec) key(name string, args []string) string {
@@ -41,6 +43,7 @@ func (f *fakeExec) Run(dir, name string, args ...string) (string, error) {
 
 func (f *fakeExec) Stream(dir, name string, args []string, onLine func(string)) error {
 	f.calls = append(f.calls, name+" ...")
+	f.argv = append(f.argv, args)
 	time.Sleep(f.pause)
 	for _, l := range f.stream {
 		onLine(l)
@@ -302,5 +305,55 @@ func TestTheBriefSaysHowToAsk(t *testing.T) {
 	r, _ := store.Create("make it nicer", nil, nil)
 	if p := a.prompt(r); !strings.Contains(p, "QUESTION:") {
 		t.Errorf("brief lacks the way to ask:\n%s", p)
+	}
+}
+
+type fixedModel string
+
+func (m fixedModel) Model() string { return string(m) }
+
+func modelFlag(argv []string) string {
+	for i := 0; i < len(argv)-1; i++ {
+		if argv[i] == "--model" {
+			return argv[i+1]
+		}
+	}
+	return ""
+}
+
+// With no model named, Claude Code runs on the newest Fable the finder
+// knows of; with no finder either, on the one the build knew.
+func TestClaudeCodeRunsOnTheNewestFable(t *testing.T) {
+	for _, tc := range []struct {
+		models Models
+		want   string
+	}{
+		{fixedModel("claude-fable-9"), "claude-fable-9"},
+		{nil, llm.BookModel},
+	} {
+		x := &fakeExec{
+			answer: map[string]string{"git log": "abc123 x\n", "git rev-parse": "abc123\n"},
+			stream: []string{`{"type":"result","subtype":"success","result":"Done."}`},
+		}
+		a, store := agent(t, x)
+		a.Model, a.Models = "", tc.models
+		store.Create("anything", json.RawMessage(`{}`), nil)
+		if _, err := a.Once(); err != nil {
+			t.Fatal(err)
+		}
+		if len(x.argv) != 1 || modelFlag(x.argv[0]) != tc.want {
+			t.Errorf("claude ran with %v, want --model %s", x.argv, tc.want)
+		}
+	}
+	x := &fakeExec{
+		answer: map[string]string{"git log": "abc123 x\n", "git rev-parse": "abc123\n"},
+		stream: []string{`{"type":"result","subtype":"success","result":"Done."}`},
+	}
+	a, store := agent(t, x)
+	a.Models = fixedModel("claude-fable-9")
+	store.Create("anything", json.RawMessage(`{}`), nil)
+	a.Once()
+	if len(x.argv) != 1 || modelFlag(x.argv[0]) != "claude-fable-5-1" {
+		t.Errorf("a named model wins over the finder: %v", x.argv)
 	}
 }

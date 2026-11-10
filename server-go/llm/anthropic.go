@@ -12,8 +12,9 @@ import (
 
 // BookModel is what every role runs on, grading, planning and authoring
 // alike, through the Claude Code CLI or the API, unless the config names
-// another.
-const BookModel = "claude-fable-5-1"
+// another: the newest Fable the build knew. Latest (models.go) asks the
+// API for a newer one, so the author follows the line's releases.
+const BookModel = "claude-fable-5-2"
 
 // DefaultAnthropicModel is what the server runs on when it talks to the API
 // directly rather than through the Claude Code CLI.
@@ -25,7 +26,10 @@ const DefaultVisionModel = BookModel
 // Anthropic is the direct-API backend, used when the server runs somewhere with
 // a key rather than a Claude Code login.
 type Anthropic struct {
+	// Model, when set, is what every role runs on; otherwise Latest's
+	// answer, or BookModel without one.
 	Model  string
+	Latest *Latest
 	client *anthropic.Client
 	err    string
 }
@@ -47,9 +51,6 @@ var anthropicLimits = map[string]roleLimit{
 
 func NewAnthropic(model string) *Anthropic {
 	a := &Anthropic{Model: model}
-	if a.Model == "" {
-		a.Model = DefaultAnthropicModel
-	}
 	if os.Getenv("ANTHROPIC_API_KEY") == "" && os.Getenv("ANTHROPIC_AUTH_TOKEN") == "" {
 		a.err = "no credentials: set ANTHROPIC_API_KEY"
 		return a
@@ -60,13 +61,18 @@ func NewAnthropic(model string) *Anthropic {
 }
 
 // ModelFor names the model every role runs on here.
-func (a *Anthropic) ModelFor(role string) string { return a.Model }
+func (a *Anthropic) ModelFor(role string) string {
+	if a.Model != "" {
+		return a.Model
+	}
+	return a.Latest.Model()
+}
 
 func (a *Anthropic) Status() Status {
 	return Status{
 		Connected: a.client != nil,
 		Upstream:  "anthropic",
-		Model:     a.Model,
+		Model:     a.ModelFor(""),
 		Error:     a.err,
 	}
 }
@@ -84,7 +90,7 @@ func (a *Anthropic) Structured(role, system, user string, schema map[string]any,
 	defer cancel()
 
 	msg, err := a.client.Messages.New(ctx, anthropic.MessageNewParams{
-		Model:     anthropic.Model(a.Model),
+		Model:     anthropic.Model(a.ModelFor(role)),
 		MaxTokens: limits.maxTokens,
 		System:    []anthropic.TextBlockParam{{Text: system}},
 		Messages: []anthropic.MessageParam{

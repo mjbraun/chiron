@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/mjbraun/chiron/server/devreq"
+	"github.com/mjbraun/chiron/server/llm"
 )
 
 // Exec runs commands: the real one shells out, a test scripts answers.
@@ -28,13 +29,31 @@ type Agent struct {
 	// Served is the deployed tree, whose builds/latest names the build.
 	Repo, Work, Served string
 	Store              *devreq.Store
-	Model              string
-	Exec               Exec
+	// Model, when set, is what Claude Code runs on; otherwise what
+	// Models finds (the newest Fable), or the build's own model.
+	Model  string
+	Models Models
+	Exec   Exec
 	// Awake holds the sprite awake while a request is worked; nil holds
 	// nothing. RenewEvery is how often the hold is renewed (five minutes
 	// when zero).
 	Awake      Keeper
 	RenewEvery time.Duration
+}
+
+// Models finds the model to run on; llm.Latest is one.
+type Models interface {
+	Model() string
+}
+
+func (a *Agent) model() string {
+	if a.Model != "" {
+		return a.Model
+	}
+	if a.Models != nil {
+		return a.Models.Model()
+	}
+	return llm.BookModel
 }
 
 // Once takes the oldest queued request and sees it through. It reports
@@ -78,7 +97,7 @@ func (a *Agent) handle(r *devreq.Request) {
 
 	// Claude Code, its words as they come; the result is its summary.
 	err := a.Exec.Stream(wt, "claude", []string{
-		"-p", a.prompt(r), "--model", a.Model, "--dangerously-skip-permissions",
+		"-p", a.prompt(r), "--model", a.model(), "--dangerously-skip-permissions",
 		"--output-format", "stream-json", "--verbose",
 	}, func(line string) {
 		var ev struct {

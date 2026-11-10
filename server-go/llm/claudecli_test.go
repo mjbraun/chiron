@@ -55,11 +55,11 @@ func TestEveryRoleRunsOnTheBooksModel(t *testing.T) {
 	c := &ClaudeCLI{}
 	for _, role := range []string{"grader", "planner", "author", "something new"} {
 		argv := c.Command(role, "p", "s")
-		if got := argv[len(argv)-1]; got != "claude-fable-5-1" {
-			t.Errorf("%s uses %q, want claude-fable-5-1", role, got)
+		if got := argv[len(argv)-1]; got != BookModel {
+			t.Errorf("%s uses %q, want %s", role, got, BookModel)
 		}
 	}
-	if st := c.Status(); st.Model != "claude-fable-5-1" {
+	if st := c.Status(); st.Connected && st.Model != BookModel {
 		t.Errorf("status names %q", st.Model)
 	}
 	pinned := &ClaudeCLI{Model: "haiku"}
@@ -69,9 +69,17 @@ func TestEveryRoleRunsOnTheBooksModel(t *testing.T) {
 	}
 }
 
+// The build knows the newest Fable of its day; Latest looks for a newer one.
 func TestTheDirectAPIDefaultsToTheBooksModel(t *testing.T) {
-	if DefaultAnthropicModel != "claude-fable-5-1" || DefaultVisionModel != "claude-fable-5-1" {
+	if BookModel != "claude-fable-5-2" {
+		t.Errorf("the build's model is %q, want claude-fable-5-2", BookModel)
+	}
+	if DefaultAnthropicModel != BookModel || DefaultVisionModel != BookModel {
 		t.Errorf("defaults: text %q, vision %q", DefaultAnthropicModel, DefaultVisionModel)
+	}
+	api := NewAnthropic("")
+	if got := api.ModelFor("author"); got != BookModel {
+		t.Errorf("with nothing to ask the API runs on %q", got)
 	}
 }
 

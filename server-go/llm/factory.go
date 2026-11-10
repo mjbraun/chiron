@@ -28,10 +28,13 @@ func New(cfg FactoryConfig) Chain {
 	}
 	switch provider {
 	case "anthropic":
-		return NewAnthropic(cfg.AnthropicModel)
+		a := NewAnthropic(cfg.AnthropicModel)
+		a.Latest = NewLatest()
+		return a
 	case "claude-cli":
-		// An empty model means BookModel for every role.
-		return &ClaudeCLI{Model: cfg.ClaudeCLIModel, ConfigDir: cfg.CLIConfigDir}
+		// An empty model means the newest of the book's family for every
+		// role, BookModel when the API cannot say.
+		return &ClaudeCLI{Model: cfg.ClaudeCLIModel, ConfigDir: cfg.CLIConfigDir, Latest: NewLatest()}
 	default:
 		return NewOpenAIChain(cfg.Upstreams, cfg.LLM)
 	}

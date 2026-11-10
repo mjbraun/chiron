@@ -285,7 +285,8 @@ builds.
   agent's summary of what it changed.
 - **On the sprite.** `chiron-dev-agent`, a `sprite-env` service, takes
   requests one at a time. For each: a worktree off `main`, Claude Code
-  (`claude -p --model claude-fable-5-1`) with the request, the app's
+  (`claude -p --model <the newest Fable>`, found through the Models API;
+  `llm.Latest`) with the request, the app's
   state and screenshot, and a brief that names the rules (TDD,
   `LESSONS.md`, Simulator before devices, no push to GitHub); `make
   test`; on green, fast-forward `main`, `make deploy` if the server

@@ -71,7 +71,12 @@ func (s *Server) transcriberFor() transcriber {
 		// only claude models make sense here (empty picks the default).
 		model := s.cfg.VisionModel
 		if !strings.HasPrefix(model, "claude") {
+			// The book's model reads handwriting too, the newest of
+			// its line the chain knows of.
 			model = ""
+			if m, ok := s.chain.(llm.Modeler); ok {
+				model = m.ModelFor("vision")
+			}
 		}
 		return func(hint string, png []byte) (string, error) {
 			return llm.TranscribeAnthropic(model, hint, png)
