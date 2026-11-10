@@ -76,3 +76,42 @@ func TestCheckMCQ(t *testing.T) {
 		}
 	}
 }
+
+// The correct option gives itself away when it is the one long answer (or
+// the one short one): half again as long as every distractor and at least
+// four words longer. Small differences are not a tell.
+func TestSizeTell(t *testing.T) {
+	long := []Option{
+		{Text: "The scores grow with the dimension, softmax saturates and the gradients vanish; the fix is to divide by the root of the dimension.", Correct: true},
+		{Text: "The exponentials overflow in floating point."},
+		{Text: "Nothing: softmax is scale-invariant."},
+	}
+	if correct, nearest, tell := SizeTell(long); !tell || correct != 23 || nearest != 6 {
+		t.Fatalf("long correct: %d %d %v", correct, nearest, tell)
+	}
+	even := []Option{
+		{Text: "The scores grow with the dimension and the softmax saturates.", Correct: true},
+		{Text: "The exponentials overflow in floating point, so it must be clipped."},
+		{Text: "Nothing happens, since softmax is scale-invariant by construction."},
+	}
+	if _, _, tell := SizeTell(even); tell {
+		t.Fatal("options within a few words of each other are not a tell")
+	}
+	short := []Option{
+		{Text: "No.", Correct: true},
+		{Text: "Yes, because the audience claim names the resource server."},
+		{Text: "Yes, because the token was issued less than an hour ago."},
+	}
+	if correct, nearest, tell := SizeTell(short); !tell || correct != 1 || nearest != 9 {
+		t.Fatalf("short correct: %d %d %v", correct, nearest, tell)
+	}
+	// Four words against two is a ratio of two but a difference of two
+	// words: not a tell, or every yes/no item would be flagged.
+	tiny := []Option{{Text: "Yes, every time.", Correct: true}, {Text: "No."}, {Text: "Only sometimes."}}
+	if _, _, tell := SizeTell(tiny); tell {
+		t.Fatal("a few words either way is not a tell")
+	}
+	if _, _, tell := SizeTell([]Option{{Text: "a", Correct: true}}); tell {
+		t.Fatal("an option alone has nothing to stand out from")
+	}
+}

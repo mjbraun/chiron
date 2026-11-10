@@ -149,6 +149,7 @@ const instructions = `Rewrite each item below as an item answered by a tap, keep
 - The prompt must ask for a choice, a number or a term - never "explain", "describe" or "derive".
 - No ` + "`rubric`" + ` and no ` + "`check: llm`" + ` in the result.
 - Keep the mathematics and the notation of the original; keep the item at the same band and difficulty.
+- Every option is about the same length as the others: a correct option written with every qualification beside bare distractors gives itself away, and the reader picks by size.
 
 In YAML, put LaTeX and anything with a backslash in a single-quoted string or a block scalar (|), never in double quotes, where a backslash is an escape and the file fails to parse.
 

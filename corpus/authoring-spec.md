@@ -190,6 +190,16 @@ Rules:
 - Options are delivered in an order fixed by the item's id (the correct
   one is not first because it was written first), so never write an option
   that refers to another option's position ("all of the above").
+- **The options of a choice are about the same length (2026-11-10).**
+  Authors, human and model, give the right answer every qualification and
+  leave the wrong ones bare; the reader of the first books noticed that
+  the one long option was always the right one, and it was. Give each
+  distractor the precision the correct option has (the named condition,
+  the clause that says why, the number), or trim the correct option, so
+  nothing about an option's size says which is right. The lint flags a
+  correct option half again as long as every distractor (or as much
+  shorter), and the pipeline evens such choices after a unit is authored.
+  This holds for beats as much as for items.
 - **Imported items (2026-09-06):** when a unit adapts a source whose
   exercises come with answers, the pipeline imports them first as items in
   this schema, each carrying `source: "<source id> <locator> exercise <n>"`.

@@ -616,6 +616,20 @@ symptom, the cause, what to do. Add to it in the same commit as the fix.
   grading agree without the files changing; the screener keeps its
   authored novice-to-expert order. Never write an option that refers to
   another's position.
+- **The long option was always the right one (2026-11-10).** Matt noticed
+  it in the self-explain beats of the Agent Auth book and the corpora bear
+  him out: in every book, hand-written and generated, the correct option
+  of every self-explain beat was the longest, and of four check items in
+  five, with a median of half again the longest distractor. Authors give
+  the right answer every qualification and leave the wrong ones bare, and
+  a shuffle does nothing about it. `checkers.SizeTell` is the rule (half
+  again as long as every distractor and four words longer, or the same
+  the other way); the lint warns once per unit, the author's contract
+  says it, and the pipeline runs `taps.Even` after a unit's bank and
+  chapter are written, so only the choices that tell go back to the model,
+  before the depths are written from the chapter. `corpus-taps -even
+  <unit dir>` does the same to a book already built. Telling the model
+  the rule is not enough on its own; the check is what holds.
 - **Models put LaTeX in double-quoted YAML (2026-09-06).** `"\sqrt{d}"`
   is an unknown escape and the whole block fails to parse. The rewrite
   prompts now say single quotes or a block scalar; the tools skip the one

@@ -19,6 +19,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/mjbraun/chiron/server/checkers"
 	"github.com/mjbraun/chiron/server/corpus"
 )
 
@@ -416,6 +417,40 @@ func Run(c *corpus.Corpus) *Report {
 		checkDepthHeadings(u, r)
 		checkRefutationIDs(u, c, r)
 		checkCalibrationSets(u, r)
+		checkOptionSizes(u, r)
 	}
 	return r
+}
+
+// checkOptionSizes names the choices, items and beats alike, whose correct
+// option stands out by size: a reader who notices that the long answer is
+// always the right one stops reading the options. One warning per unit,
+// since a bank written in one sitting has the habit throughout.
+func checkOptionSizes(u *corpus.Unit, r *Report) {
+	total := 0
+	var tells []string
+	note := func(id string, opts []checkers.Option) {
+		if len(opts) < 2 {
+			return
+		}
+		total++
+		if _, _, tell := checkers.SizeTell(opts); tell {
+			tells = append(tells, id)
+		}
+	}
+	for _, pool := range [][]corpus.Question{u.Questions.Pretest, u.Questions.Check} {
+		for _, q := range pool {
+			if q.Check == "choice" {
+				note(q.ID, q.Options)
+			}
+		}
+	}
+	for _, b := range u.Beats() {
+		note(b.ID, b.Options)
+	}
+	if len(tells) > 0 {
+		r.warnf(u.ID, "%d of %d choices give the answer away by size: the correct option is "+
+			"half again as long as every distractor, or as much shorter (%s)",
+			len(tells), total, strings.Join(tells, ", "))
+	}
 }

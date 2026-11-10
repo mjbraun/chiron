@@ -113,10 +113,12 @@ func TestRealCorpusLintsClean(t *testing.T) {
 		t.Errorf("corpus error: %s", e)
 	}
 	// Banks rewritten to taps are mostly choices, which the constructed
-	// count remarks on; the other warnings are the 2 known large-integer ones.
+	// count remarks on, and their correct options are the long ones, which
+	// the size check remarks on; the other warnings are the 2 known
+	// large-integer ones.
 	other := 0
 	for _, w := range r.Warnings {
-		if !strings.Contains(w, "constructed") {
+		if !strings.Contains(w, "constructed") && !strings.Contains(w, "by size") {
 			other++
 		}
 	}
@@ -297,5 +299,51 @@ func TestCalibrationSetsAreWindowsAroundTheirLevel(t *testing.T) {
 	checkCalibrationSets(plain, r)
 	if len(r.Errors) > 0 {
 		t.Errorf("non-calibration unit flagged: %v", r.Errors)
+	}
+}
+
+// The one long option is the right one, item after item: a reader learns
+// to pick by size. The lint names the choices where the correct option
+// stands out, items and beats alike, once per unit.
+func TestAnOversizedCorrectOptionIsFlagged(t *testing.T) {
+	long := []checkers.Option{
+		{Text: "The scores grow with the dimension, softmax saturates, the gradients vanish, and the fix is to divide by the root of the dimension.", Correct: true, Explain: "y"},
+		{Text: "The exponentials overflow.", Misconception: "M1", Explain: "n"},
+		{Text: "Nothing happens.", Misconception: "M1", Explain: "n"},
+	}
+	even := []checkers.Option{
+		{Text: "The scores grow and softmax saturates.", Correct: true, Explain: "y"},
+		{Text: "The exponentials overflow in floating point.", Misconception: "M1", Explain: "n"},
+		{Text: "Nothing happens: softmax is scale-invariant.", Misconception: "M1", Explain: "n"},
+	}
+	u := &corpus.Unit{ID: "u3", Questions: corpus.QuestionFile{
+		Pretest: []corpus.Question{{ID: "u3-p1", Check: "choice", Options: long}},
+		Check: []corpus.Question{
+			{ID: "u3-q1", Kind: "mcq", Check: "choice", Options: long},
+			{ID: "u3-q2", Kind: "mcq", Check: "choice", Options: even},
+		},
+	}}
+	u.Sections = []corpus.Section{{Heading: "One", Segments: []corpus.Segment{
+		{Type: "beat", Beat: corpus.Beat{ID: "u3-b1", Type: "self-explain", Check: "choice", Options: long}},
+		{Type: "beat", Beat: corpus.Beat{ID: "u3-b2", Type: "predict", Check: "choice", Options: even}},
+	}}}
+	r := &Report{}
+	checkOptionSizes(u, r)
+	if len(r.Errors) != 0 || len(r.Warnings) != 1 {
+		t.Fatalf("errors %v warnings %v", r.Errors, r.Warnings)
+	}
+	w := r.Warnings[0]
+	for _, want := range []string{"u3: 3 of 5 choices", "size", "u3-p1", "u3-q1", "u3-b1"} {
+		if !strings.Contains(w, want) {
+			t.Errorf("warning lacks %q: %s", want, w)
+		}
+	}
+	if strings.Contains(w, "u3-q2") || strings.Contains(w, "u3-b2") {
+		t.Errorf("an even choice was named: %s", w)
+	}
+	r = &Report{}
+	checkOptionSizes(&corpus.Unit{ID: "u4", Questions: corpus.QuestionFile{Check: []corpus.Question{{ID: "u4-q1", Kind: "mcq", Check: "choice", Options: even}}}}, r)
+	if len(r.Warnings) != 0 {
+		t.Fatalf("a unit whose choices are even has nothing to hear: %v", r.Warnings)
 	}
 }

@@ -125,3 +125,37 @@ func Norm(s string) string {
 func Compact(s string) string {
 	return strings.ToLower(spaces.ReplaceAllString(s, ""))
 }
+
+// SizeTell reports whether the correct option stands out from the
+// distractors by its size alone: the one long answer, or the one short
+// one. A reader noticed that the long option was always the right one,
+// and it was: authors, human and model, give the right answer every
+// qualification and leave the wrong ones bare. The tell is a correct
+// option half again as long as every distractor and at least four words
+// longer, or the same the other way. correct and nearest are the word
+// counts of the correct option and of the distractor closest to it.
+func SizeTell(opts []Option) (correct, nearest int, tell bool) {
+	longest, shortest := 0, -1
+	found := false
+	for _, o := range opts {
+		n := len(strings.Fields(o.Text))
+		if o.Correct {
+			correct, found = n, true
+			continue
+		}
+		longest = max(longest, n)
+		if shortest < 0 || n < shortest {
+			shortest = n
+		}
+	}
+	if !found || shortest < 0 {
+		return correct, 0, false
+	}
+	if correct-longest >= 4 && float64(correct) > 1.5*float64(longest) {
+		return correct, longest, true
+	}
+	if shortest-correct >= 4 && float64(correct)*1.5 < float64(shortest) {
+		return correct, shortest, true
+	}
+	return correct, longest, false
+}

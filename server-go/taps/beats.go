@@ -65,6 +65,7 @@ const beatInstructions = `Rewrite each beat below as a choice, keeping its id, t
 - The prompt keeps its place in the chapter's argument: a predict beat still asks the reader to commit before reading on, a completion beat's options are candidate fillings for its blanks, a self-explain beat's options are candidate explanations.
 - ` + "`check: choice`" + `; no ` + "`answer`" + `, no ` + "`rubric`" + `.
 - Keep the mathematics and notation of the original. Never write an option that refers to another option's position.
+- Every option is about the same length as the others: a correct option written with every qualification beside bare distractors gives itself away, and the reader picks by size.
 
 In YAML, put LaTeX and anything with a backslash in a single-quoted string or a block scalar (|), never in double quotes, where a backslash is an escape and the file fails to parse.
 

@@ -58,8 +58,10 @@ You are on the machine that serves the book. Facts that matter:
   before debugging; add to it in the same commit as the fix.
 - Tests: `make test` (Go and the page script); corpus lint: `make lint`.
 - `corpus-taps <unit dir>` (from `server-go`, `go run ./cmd/corpus-taps`)
-  rewrites a bank's prose items as tap-answered ones, and with `-beats`
-  a chapter's prose beats as choices (canon.md and every depth);
+  rewrites a bank's prose items as tap-answered ones, with `-beats`
+  a chapter's prose beats as choices (canon.md and every depth), and with
+  `-even` gives the choices whose correct option stands out by its size
+  options of about the same length;
   `corpus-calibrate <book dir>` gives a built book its placement unit.
   `corpus-v2` and generated books have no spec copy, so pass
   `-spec corpus/authoring-spec.md`. A stored chapter of a unit in

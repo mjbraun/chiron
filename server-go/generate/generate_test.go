@@ -410,3 +410,69 @@ func TestPipelineSourcesStartOnTheirOwnLine(t *testing.T) {
 		t.Errorf("dropTopLevelKey = %q", got)
 	}
 }
+
+// The author is told that the options of a choice are about the same
+// length, and writes the right answer with every qualification anyway: the
+// one long option was the right one in every self-explain beat of the
+// first books. So the pipeline evens the choices that tell, in the bank
+// and in the chapter, before the depth variants are written from the
+// chapter, and the calls go on the unit's record.
+func TestChoicesThatTellBySizeAreEvened(t *testing.T) {
+	dir := t.TempDir()
+	spec := filepath.Join(dir, "spec.md")
+	os.WriteFile(spec, []byte("contract"), 0o644)
+	out := filepath.Join(dir, "out")
+	os.MkdirAll(out, 0o755)
+	os.WriteFile(filepath.Join(out, "syllabus.yaml"), []byte("learner:\n  profile: p\nunits:\n  - id: u0\n    slug: a\n    title: A\n"), 0o644)
+	os.WriteFile(filepath.Join(out, "misconception-bank.yaml"), []byte("misconceptions: []\n"), 0o644)
+	long := "options:\n  - text: The audience claim names the resource server, so a token meant for one service is refused by every other service that checks it.\n    correct: true\n    explain: Yes.\n  - text: The token expires.\n    misconception: M1\n    explain: No.\n  - text: The scope is wrong.\n    misconception: M2\n    explain: No.\n"
+	even := "options:\n  - text: The audience claim names the resource server, so another service refuses it.\n    correct: true\n    explain: Yes.\n  - text: The token expires an hour after issue, so a replay the next day is refused.\n    misconception: M1\n    explain: No.\n  - text: The scope names a resource the service does not serve, so it is refused.\n    misconception: M2\n    explain: No.\n"
+	indent := func(block string) string {
+		return "    " + strings.ReplaceAll(strings.TrimRight(block, "\n"), "\n", "\n    ") + "\n"
+	}
+	canon := "---\nunit: u0\ntitle: A\n---\n\n## One\n\nProse.\n\n```beat\nid: u0-b1\ntype: self-explain\nconcept: c-a\nprompt: Why refused?\n" + long + "check: choice\n```\n\n## Two\n\nEnd.\n"
+	questions := "pretest: []\n\ncheck:\n  - id: u0-q1\n    concept: c-a\n    kind: mcq\n    prompt: Why refused?\n" + indent(long) + "    check: choice\n"
+	chain := &stubChain{payloads: map[string]map[string]any{
+		"author":         {"body": "## One\n\nShorter.\n\n## Two\n\nEnd.\n"},
+		"canon_md":       {"canon_md": canon},
+		"questions_yaml": {"questions_yaml": questions},
+		"evened_items":   {"items": []map[string]any{{"id": "u0-q1", "yaml": "- id: u0-q1\n  concept: c-a\n  kind: mcq\n  prompt: Why refused?\n  " + strings.ReplaceAll(strings.TrimRight(even, "\n"), "\n", "\n  ") + "\n  check: choice\n"}}},
+		"evened_beats":   {"beats": []map[string]any{{"id": "u0-b1", "yaml": "id: u0-b1\ntype: self-explain\nconcept: c-a\nprompt: Why refused?\n" + even + "check: choice\n"}}},
+	}}
+	g := &Generator{Chain: chain, SpecPath: spec, OutDir: out, Workers: 1}
+	if failures, err := g.Units([]string{"u0"}, nil); err != nil || failures != 0 {
+		t.Fatalf("units: failures=%d err=%v", failures, err)
+	}
+	unitDir := filepath.Join(out, "units", "u0-a")
+	gotQ, _ := os.ReadFile(filepath.Join(unitDir, "questions.yaml"))
+	if string(gotQ) != strings.Replace(questions, indent(long), indent(even), 1) {
+		t.Fatalf("questions.yaml:\n%s", gotQ)
+	}
+	gotCanon, _ := os.ReadFile(filepath.Join(unitDir, "canon.md"))
+	if string(gotCanon) != strings.Replace(canon, long, even, 1) {
+		t.Fatalf("canon.md:\n%s", gotCanon)
+	}
+	// The depths are written from the evened chapter.
+	for _, p := range chain.asked["author"] {
+		if strings.Contains(p, "Write the deeper-math") || strings.Contains(p, "depth variant") {
+			if strings.Contains(p, "The token expires.\n") {
+				t.Fatal("a depth variant was written from the chapter before it was evened")
+			}
+		}
+	}
+	var record []llm.Call
+	raw, err := os.ReadFile(filepath.Join(unitDir, "provenance.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(raw, &record); err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, c := range record {
+		names = append(names, c.Name)
+	}
+	if got := strings.Join(names, ","); !strings.HasPrefix(got, "canon_md,questions_yaml,evened_items,evened_beats,misconceptions_yaml,content") {
+		t.Fatalf("recorded calls = %s", got)
+	}
+}

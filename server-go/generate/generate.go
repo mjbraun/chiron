@@ -25,6 +25,7 @@ import (
 
 	"github.com/mjbraun/chiron/server/llm"
 	"github.com/mjbraun/chiron/server/sources"
+	"github.com/mjbraun/chiron/server/taps"
 )
 
 // Progress is called after each unit finishes so a caller can report it.
@@ -83,7 +84,8 @@ The two things that most often go wrong, and that you must get right:
 
 - **Mechanically-checked items need machine-comparable answers.** If ` + "`check`" + ` is ` + "`numeric(tol)`" + ` or ` + "`exact`" + `, ` + "`answer`" + ` is a bare value, never a sentence. Choose ` + "`tol`" + ` tighter than the distance to every plausible wrong answer you name in the rubric - a tolerance that accepts the error the item exists to catch makes the item worthless.
 - **Every MCQ carries ` + "`check: choice`" + `**, exactly one option marked ` + "`correct`" + `, an ` + "`explain`" + ` on every option, and a misconception id from the bank on every distractor. An MCQ without ` + "`check: choice`" + ` is not graded as an MCQ at all, and a wrong answer must be a diagnosis rather than a miss.
-- **The reader answers by tapping, always.** About half the check items are MCQs; every constructed item takes a number or a single term (` + "`numeric`" + ` or ` + "`exact`" + `). No item, pretest item or beat is ` + "`check: llm`" + `: nothing in the book waits on a grader. A ` + "`predict`" + `, ` + "`self-explain`" + ` or ` + "`completion`" + ` beat is a choice: ` + "`options`" + ` with exactly one ` + "`correct`" + `, an ` + "`explain`" + ` on every option, a misconception id on every distractor, and ` + "`check: choice`" + `; a ` + "`compute`" + ` beat keeps ` + "`numeric(tol)`" + ` or ` + "`exact`" + `.`
+- **The reader answers by tapping, always.** About half the check items are MCQs; every constructed item takes a number or a single term (` + "`numeric`" + ` or ` + "`exact`" + `). No item, pretest item or beat is ` + "`check: llm`" + `: nothing in the book waits on a grader. A ` + "`predict`" + `, ` + "`self-explain`" + ` or ` + "`completion`" + ` beat is a choice: ` + "`options`" + ` with exactly one ` + "`correct`" + `, an ` + "`explain`" + ` on every option, a misconception id on every distractor, and ` + "`check: choice`" + `; a ` + "`compute`" + ` beat keeps ` + "`numeric(tol)`" + ` or ` + "`exact`" + `.
+- **The options of a choice are about the same length.** Authors give the right answer every qualification and leave the wrong ones bare, and a reader soon picks the long option without reading. Give each distractor the same precision the correct option has, or trim the correct one, so that nothing about an option's size says which is right.`
 
 func planSchema() map[string]any {
 	conceptItem := map[string]any{
@@ -483,6 +485,19 @@ func (g *Generator) authorUnit(u unitPlan, learner, bank, spec string) error {
 	if fixed := withChoiceChecks(questions); fixed != questions {
 		if err := os.WriteFile(questionsPath, []byte(fixed), 0o644); err != nil {
 			return err
+		}
+	}
+	// The model is told that the options of a choice are about the same
+	// length and writes the right answer with every qualification anyway;
+	// the one long option was the right one in every self-explain beat of
+	// the first books. The choices that tell are evened here, in the bank
+	// and in the chapter, before the depths are written from the chapter.
+	if evened, err := taps.Even(rec, dir, 0); err != nil {
+		log.Printf("generate: %s: evening option sizes: %v", u.ID, err)
+	} else if len(evened) > 0 {
+		log.Printf("generate: %s: evened %d choices whose size gave the answer away", u.ID, len(evened))
+		if raw, err := os.ReadFile(canonPath); err == nil {
+			canon = string(raw)
 		}
 	}
 	if _, err := write(filepath.Join(dir, "misconceptions.yaml"), "misconceptions_yaml",
