@@ -25,6 +25,11 @@ type Annotations struct {
 	Marks     json.RawMessage `json:"marks"`
 	InkB64    string          `json:"ink_b64,omitempty"`
 	Position  float64         `json:"position"`
+	// TextVersion is the version of the reading's text the marks were
+	// anchored to, set when a revised copy replaced that text; the device
+	// finds the marks' words in the new text and sets it to the current
+	// version. Zero means the text the marks were made on.
+	TextVersion int `json:"text_version,omitempty"`
 }
 
 // annotationsMu serialises writes per unit file.
@@ -104,7 +109,8 @@ type annotationsPut struct {
 
 // sameContent: nothing to write, and no version to bump.
 func sameContent(a, b *Annotations) bool {
-	return string(compactJSON(a.Marks)) == string(compactJSON(b.Marks)) && a.InkB64 == b.InkB64 && a.Position == b.Position
+	return string(compactJSON(a.Marks)) == string(compactJSON(b.Marks)) && a.InkB64 == b.InkB64 && a.Position == b.Position &&
+		a.TextVersion == b.TextVersion
 }
 
 func compactJSON(raw json.RawMessage) []byte {
@@ -154,12 +160,13 @@ func (s *Server) handleAnnotationsPut(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	next := &Annotations{
-		Version:   1,
-		UpdatedAt: time.Now().UTC().Format(time.RFC3339),
-		Device:    strings.TrimSpace(req.Device),
-		Marks:     compactJSON(req.Marks),
-		InkB64:    req.InkB64,
-		Position:  req.Position,
+		Version:     1,
+		UpdatedAt:   time.Now().UTC().Format(time.RFC3339),
+		Device:      strings.TrimSpace(req.Device),
+		Marks:       compactJSON(req.Marks),
+		InkB64:      req.InkB64,
+		Position:    req.Position,
+		TextVersion: req.TextVersion,
 	}
 	if current != nil {
 		next.Version = current.Version + 1

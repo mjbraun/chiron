@@ -27,6 +27,12 @@ type Document struct {
 	ImportedAt string  `json:"imported_at"`
 	Page       int     `json:"page"`
 	Position   float64 `json:"position"`
+	// Version counts the copies the document has been: 1 as imported,
+	// one more for each revised copy put in its place. The copies
+	// replaced are Versions, kept whole beside it.
+	Version    int       `json:"version"`
+	ReplacedAt string    `json:"replaced_at,omitempty"`
+	Versions   []Version `json:"versions,omitempty"`
 }
 
 const maxDocumentBytes = 200 << 20
@@ -57,6 +63,9 @@ func (s *Server) readDocument(id string) (*Document, error) {
 	var d Document
 	if err := json.Unmarshal(data, &d); err != nil {
 		return nil, err
+	}
+	if d.Version == 0 {
+		d.Version = 1
 	}
 	return &d, nil
 }
@@ -125,7 +134,7 @@ func (s *Server) handleDocumentUpload(w http.ResponseWriter, r *http.Request) {
 	rand.Read(raw[:])
 	d := &Document{
 		ID: "doc-" + hex.EncodeToString(raw[:]), Title: title, Pages: pages, Size: int64(len(data)),
-		ImportedAt: time.Now().UTC().Format(time.RFC3339),
+		ImportedAt: time.Now().UTC().Format(time.RFC3339), Version: 1,
 	}
 	if err := os.MkdirAll(filepath.Dir(s.documentFile(d.ID)), 0o755); err != nil {
 		writeError(w, http.StatusInternalServerError, "keep document: %v", err)
@@ -236,18 +245,43 @@ func (s *Server) handleDocumentInkAll(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	pages := map[string]*PageInk{}
-	entries, _ := os.ReadDir(filepath.Join(s.documentsDir(), d.ID, "ink"))
+	for page, ink := range readPageInks(filepath.Join(s.documentsDir(), d.ID, "ink")) {
+		pages[strconv.Itoa(page)] = ink
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"document": d.ID, "pages": pages})
+}
+
+// readPageInks is every page's drawing in an ink directory, by page.
+func readPageInks(dir string) map[int]*PageInk {
+	out := map[int]*PageInk{}
+	entries, _ := os.ReadDir(dir)
 	for _, e := range entries {
 		name := strings.TrimSuffix(e.Name(), ".json")
 		page, err := strconv.Atoi(name)
 		if err != nil || !strings.HasSuffix(e.Name(), ".json") {
 			continue
 		}
-		if ink, err := s.readPageInk(d.ID, page); err == nil {
-			pages[name] = ink
+		data, err := os.ReadFile(filepath.Join(dir, e.Name()))
+		if err != nil {
+			continue
+		}
+		var ink PageInk
+		if json.Unmarshal(data, &ink) == nil {
+			out[page] = &ink
 		}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"document": d.ID, "pages": pages})
+	return out
+}
+
+func writePageInk(path string, ink *PageInk) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	data, _ := json.Marshal(ink)
+	if err := os.WriteFile(path+".tmp", data, 0o644); err != nil {
+		return err
+	}
+	return os.Rename(path+".tmp", path)
 }
 
 func (s *Server) handleDocumentInkPut(w http.ResponseWriter, r *http.Request) {
@@ -292,18 +326,8 @@ func (s *Server) handleDocumentInkPut(w http.ResponseWriter, r *http.Request) {
 	if current != nil {
 		next.Version = current.Version + 1
 	}
-	path := s.inkPath(d.ID, page)
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+	if err := writePageInk(s.inkPath(d.ID, page), next); err != nil {
 		writeError(w, http.StatusInternalServerError, "keep ink: %v", err)
-		return
-	}
-	data, _ := json.Marshal(next)
-	werr := os.WriteFile(path+".tmp", data, 0o644)
-	if werr == nil {
-		werr = os.Rename(path+".tmp", path)
-	}
-	if werr != nil {
-		writeError(w, http.StatusInternalServerError, "keep ink: %v", werr)
 		return
 	}
 	writeJSON(w, http.StatusOK, next)

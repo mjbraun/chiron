@@ -84,7 +84,7 @@ func (s *Server) handleReadingPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	meta := &Reading{ID: readingID, Title: title, Chapters: len(readingUnits(chapters)),
-		Size: int64(len(page.Markdown)), ImportedAt: time.Now().UTC().Format(time.RFC3339), URL: raw}
+		Size: int64(len(page.Markdown)), ImportedAt: time.Now().UTC().Format(time.RFC3339), URL: raw, Version: 1}
 	if err := writeReadingMeta(root, meta); err != nil {
 		os.RemoveAll(dir)
 		writeError(w, http.StatusInternalServerError, "keep the page: %v", err)

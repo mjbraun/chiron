@@ -49,6 +49,12 @@ type Reading struct {
 	URL string `json:"url,omitempty"`
 	// Feed marks a blog the reader follows, whose chapters are its posts.
 	Feed bool `json:"feed,omitempty"`
+	// Version counts the copies the reading has been: 1 as imported, one
+	// more for each revised copy put in its place. The copies replaced
+	// are Versions, kept whole beside it.
+	Version    int       `json:"version"`
+	ReplacedAt string    `json:"replaced_at,omitempty"`
+	Versions   []Version `json:"versions,omitempty"`
 }
 
 func (s *Server) readingsRoot() string {
@@ -123,7 +129,7 @@ func (s *Server) handleReadingImport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	meta := &Reading{ID: id, Title: title, Chapters: len(readingUnits(chapters)), Size: size,
-		ImportedAt: time.Now().UTC().Format(time.RFC3339)}
+		ImportedAt: time.Now().UTC().Format(time.RFC3339), Version: 1}
 	if err := writeReadingMeta(root, meta); err != nil {
 		os.RemoveAll(dir)
 		writeError(w, http.StatusInternalServerError, "keep the book: %v", err)
@@ -244,6 +250,21 @@ func (s *Server) registerReading(m *Reading) error {
 	}
 	s.mu.Unlock()
 	return nil
+}
+
+func readReadingMeta(root, id string) (*Reading, error) {
+	data, err := os.ReadFile(readingMeta(root, id))
+	if err != nil {
+		return nil, err
+	}
+	var m Reading
+	if err := json.Unmarshal(data, &m); err != nil {
+		return nil, err
+	}
+	if m.Version == 0 {
+		m.Version = 1
+	}
+	return &m, nil
 }
 
 func writeReadingMeta(root string, m *Reading) error {

@@ -446,6 +446,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /feeds/refresh", s.handleFeedRefresh)
 	mux.HandleFunc("POST /readings/{id}/read", s.handleReadingRead)
 	mux.HandleFunc("DELETE /readings/{id}", s.handleReadingDelete)
+	mux.HandleFunc("PUT /readings/{id}/file", s.handleReadingReplace)
+	mux.HandleFunc("POST /readings/{id}/refetch", s.handleReadingRefetch)
 	mux.HandleFunc("GET /readings/{id}/assets", s.handleReadingAssetList)
 	mux.HandleFunc("GET /readings/{id}/assets/{name}", s.handleReadingAsset)
 	mux.HandleFunc("POST /dev/requests", s.handleRequestCreate)
@@ -459,6 +461,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /documents/{doc}", s.handleDocumentGet)
 	mux.HandleFunc("GET /documents/{doc}/file", s.handleDocumentFile)
 	mux.HandleFunc("PUT /documents/{doc}/position", s.handleDocumentPosition)
+	mux.HandleFunc("PUT /documents/{doc}/file", s.handleDocumentReplace)
 	mux.HandleFunc("DELETE /documents/{doc}", s.handleDocumentDelete)
 	mux.HandleFunc("GET /documents/{doc}/ink", s.handleDocumentInkAll)
 	mux.HandleFunc("PUT /documents/{doc}/ink/{page}", s.handleDocumentInkPut)
@@ -614,6 +617,9 @@ func (s *Server) handleSubjects(w http.ResponseWriter, _ *http.Request) {
 		// Documents only: pages in the PDF and the page last read.
 		Pages int `json:"pages,omitempty"`
 		Page  int `json:"page,omitempty"`
+		// Documents and readings: which copy of the text this is, so a
+		// device knows when a revised copy replaced the one it holds.
+		Version int `json:"version,omitempty"`
 		// The shelf it is on, if any.
 		Shelf string `json:"shelf,omitempty"`
 		// When it last changed or was last opened, for ordering by recency.
@@ -632,6 +638,9 @@ func (s *Server) handleSubjects(w http.ResponseWriter, _ *http.Request) {
 		}
 		if sub.Kind == KindReading || sub.Kind == KindFeed {
 			r.Kind = sub.Kind
+			if m, err := readReadingMeta(s.readingsRoot(), sub.ID); err == nil {
+				r.Version = m.Version
+			}
 		}
 		if sub.Kind == KindFeed {
 			r.Unread = s.unreadFor(s.readingsRoot(), sub.ID)
@@ -656,7 +665,7 @@ func (s *Server) handleSubjects(w http.ResponseWriter, _ *http.Request) {
 		})
 	}
 	for _, d := range s.documents() {
-		out = append(out, row{ID: d.ID, Title: d.Title, Kind: "pdf", Pages: d.Pages, Page: d.Page, Shelf: s.shelves.shelfOf(d.ID),
+		out = append(out, row{ID: d.ID, Title: d.Title, Kind: "pdf", Pages: d.Pages, Page: d.Page, Version: d.Version, Shelf: s.shelves.shelfOf(d.ID),
 			UpdatedAt: s.updatedAt(d.ID, stamp(d.ImportedAt), mtime(s.documentPath(d.ID)))})
 	}
 	for _, p := range s.pieceRows() {
