@@ -33,6 +33,13 @@ protocol ChironService: AnyObject {
     func putAnnotations(subject: String, unit: String, _ a: Annotations, baseVersion: Int) async throws -> AnnotationsPut
     func reconcileAnnotations(subject: String, unit: String, mine: Annotations, theirs: Annotations) async throws -> ReconciledAnnotations
     func uploadDocument(title: String, pages: Int, data: Data) async throws -> Document
+    /// A revised PDF in the document's place; pageMap says the new page
+    /// of each old page, -1 for one that is gone, so the ink follows.
+    func replaceDocument(id: String, pages: Int, pageMap: [Int], data: Data) async throws -> ReplacedDocument
+    /// A revised copy of an imported book in its place.
+    func replaceReading(id: String, data: Data) async throws -> ReplacedReading
+    /// A page read from the web, fetched again.
+    func refetchPage(id: String) async throws -> ReplacedReading
     func importBook(title: String, data: Data) async throws -> ImportedBook
     /// A page on the web, read as its article and kept as a reading.
     func readPage(url: String) async throws -> ImportedBook
@@ -318,6 +325,31 @@ final class Sync: ObservableObject, ChironService {
         req.httpMethod = "POST"
         req.setValue("application/pdf", forHTTPHeaderField: "Content-Type")
         req.httpBody = data
+        return try await perform(req)
+    }
+
+    func replaceDocument(id: String, pages: Int, pageMap: [Int], data: Data) async throws -> ReplacedDocument {
+        var parts = URLComponents()
+        parts.queryItems = [URLQueryItem(name: "pages", value: String(pages)),
+                            URLQueryItem(name: "map", value: pageMap.map(String.init).joined(separator: ","))]
+        var req = try request("/documents/\(id)/file" + (parts.string ?? ""), timeout: 300)
+        req.httpMethod = "PUT"
+        req.setValue("application/pdf", forHTTPHeaderField: "Content-Type")
+        req.httpBody = data
+        return try await perform(req)
+    }
+
+    func replaceReading(id: String, data: Data) async throws -> ReplacedReading {
+        var req = try request("/readings/\(id)/file", timeout: 300)
+        req.httpMethod = "PUT"
+        req.setValue("application/epub+zip", forHTTPHeaderField: "Content-Type")
+        req.httpBody = data
+        return try await perform(req)
+    }
+
+    func refetchPage(id: String) async throws -> ReplacedReading {
+        var req = try request("/readings/\(id)/refetch", timeout: 120)
+        req.httpMethod = "POST"
         return try await perform(req)
     }
 

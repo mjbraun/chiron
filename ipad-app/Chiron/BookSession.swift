@@ -168,6 +168,14 @@ final class BookSession: ObservableObject {
     /// reader has not seen.
     var onChapterRead: ((String) -> Void)?
     var isPrimer: Bool { kind == "primer" }
+    /// Which copy of the text this is, for a reading a revised copy can
+    /// replace: 1 as imported, one more for each replacement. Zero for a
+    /// book that is not replaced.
+    var textVersion: Int = 0
+    /// The text version the current unit's marks were anchored to, when a
+    /// revised copy has replaced it since: they find their words again
+    /// once the page is up.
+    private var marksAnchoredTo: Int?
     /// A primer and an imported book are read as they are: their chapters
     /// are whole and there is nothing to answer at the end of one.
     var readsAsIs: Bool { kind == "primer" || kind == "reading" || kind == "feed" }
@@ -243,6 +251,7 @@ final class BookSession: ObservableObject {
     /// land on whatever the book is waiting for. A book that has never been
     /// opened starts itself.
     func open() async {
+        dropCachesIfTextChanged()
         restore()
         wait = .opening
         do {
@@ -975,7 +984,45 @@ final class BookSession: ObservableObject {
     /// What this device holds for the current unit, as the server keeps it.
     private func localAnnotations(_ unit: String) -> Annotations {
         Annotations(version: annotationVersions[unit] ?? 0, updatedAt: nil, device: deviceName,
-                    marks: marks, inkB64: inkData?.base64EncodedString(), position: positions[unit] ?? 0)
+                    marks: marks, inkB64: inkData?.base64EncodedString(), position: positions[unit] ?? 0,
+                    textVersion: textVersion > 0 ? textVersion : nil)
+    }
+
+    /// The marks' words, found again in the revised text: the server said
+    /// which text they were anchored to, and this copy is newer. A mark
+    /// whose words are gone is detached, and waits at the chapter's top.
+    func reanchorIfNeeded() async {
+        guard let from = marksAnchoredTo, let page, chapter != nil else { return }
+        // A page not up yet answers nil, and the job waits for it.
+        guard let found = await page.reanchor(marks) else { return }
+        guard marksAnchoredTo == from else { return }
+        marksAnchoredTo = nil
+        marks = marks.map { m in
+            guard let f = found.first(where: { $0.id == m.id }) else { return m }
+            return Mark(id: m.id, kind: m.kind, start: f.start, end: f.end, text: m.text, detached: f.detached ? true : nil,
+                        question: m.question, answer: m.answer, generated: m.generated, thread: m.thread)
+        }
+        persistMarks()
+    }
+
+    /// A revised copy replaced the text since this device last opened it:
+    /// what it kept of the old text (marks, ink, chapters) is dropped, and
+    /// the server's copy, which followed the chapters, comes down.
+    private func dropCachesIfTextChanged() {
+        guard textVersion > 0 else { return }
+        let marker = file("text-version")
+        let known = (try? Data(contentsOf: marker)).flatMap { Int(String(decoding: $0, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)) }
+        if let known, known != textVersion {
+            let fm = FileManager.default
+            for name in (try? fm.contentsOfDirectory(atPath: dir.path)) ?? []
+            where name.hasPrefix("marks-") || name.hasPrefix("ink-") || name.hasPrefix("chapter") {
+                try? fm.removeItem(at: dir.appendingPathComponent(name))
+            }
+            annotationVersions = [:]
+            annotationDirty = []
+            persistAnnotationMeta()
+        }
+        try? Data(String(textVersion).utf8).write(to: marker)
     }
 
     /// Take a copy of the annotations as this device's own.
@@ -993,6 +1040,12 @@ final class BookSession: ObservableObject {
         flushInk()
         persistAnnotationMeta()
         if let asking, !marks.contains(where: { $0.id == asking.mark.id }) { self.asking = nil }
+        if let from = a.textVersion, from > 0, textVersion > from {
+            marksAnchoredTo = from
+            Task { await reanchorIfNeeded() }
+        } else {
+            marksAnchoredTo = nil
+        }
     }
 
     /// On opening a unit: the server's copy is taken when it is newer and
@@ -1266,4 +1319,15 @@ protocol PageBridge: AnyObject {
     func rect(matching selector: String) async -> CGRect?
     /// A line of JavaScript against the page, for the harness.
     func eval(_ js: String) async -> String
+    /// Where each mark's words are in the page's text now, for marks made
+    /// on an earlier copy of it; nil while the page is not up.
+    func reanchor(_ marks: [Mark]) async -> [Reanchored]?
+}
+
+/// A mark's words found again in revised text, or not.
+struct Reanchored: Decodable, Equatable {
+    let id: String
+    let start: Int
+    let end: Int
+    let detached: Bool
 }

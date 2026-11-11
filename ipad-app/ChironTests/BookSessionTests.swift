@@ -137,6 +137,21 @@ final class FakeService: ChironService {
         reconciles.append((mine, theirs))
         return try onReconcile(mine, theirs)
     }
+    var replacedDocuments: [(String, Int, [Int], Data)] = []
+    var replacedReadings: [(String, Data)] = []
+    var refetched: [String] = []
+    func replaceDocument(id: String, pages: Int, pageMap: [Int], data: Data) async throws -> ReplacedDocument {
+        replacedDocuments.append((id, pages, pageMap, data))
+        return ReplacedDocument(document: Document(id: id, title: "t", pages: pages, version: 2), ink: .init(carried: 0, detached: 0))
+    }
+    func replaceReading(id: String, data: Data) async throws -> ReplacedReading {
+        replacedReadings.append((id, data))
+        return ReplacedReading(reading: ImportedBook(id: id, title: "t", chapters: 1), annotations: .init(carried: 0, moved: 0))
+    }
+    func refetchPage(id: String) async throws -> ReplacedReading {
+        refetched.append(id)
+        return ReplacedReading(reading: ImportedBook(id: id, title: "t", chapters: 1), annotations: .init(carried: 0, moved: 0))
+    }
     func uploadDocument(title: String, pages: Int, data: Data) async throws -> Document {
         uploads.append((title, pages, data)); return try onUploadDocument(title, pages, data)
     }
@@ -200,6 +215,18 @@ final class FakeService: ChironService {
         extends.append((subject, quote, note))
         return try onExtend(subject, quote, note)
     }
+}
+
+/// The page, standing in: where it says each mark's words are now.
+final class FakePage: PageBridge {
+    var found: [Reanchored]? = []
+    var asked: [[Mark]] = []
+    func find(_ text: String) async -> (start: Int, end: Int, text: String)? { nil }
+    func rect(of markID: String) async -> CGRect? { nil }
+    func pageRect(of markID: String) async -> CGRect? { nil }
+    func rect(matching selector: String) async -> CGRect? { nil }
+    func eval(_ js: String) async -> String { "" }
+    func reanchor(_ marks: [Mark]) async -> [Reanchored]? { asked.append(marks); return found }
 }
 
 @MainActor
@@ -1174,6 +1201,103 @@ final class BookSessionTests: XCTestCase {
         XCTAssertEqual(responses?.first?["mechanical_verdict"] as? String, "pass")
         XCTAssertEqual(responses?.last?["selected_index"] as? Int, 0)
     }
+
+    // MARK: - a revised copy of the text
+
+    /// A revised copy replaced the book: the server's copy of the marks
+    /// says which text they were anchored to, the page finds their words
+    /// in the new text, and the result goes up as anchored to this text.
+    /// A mark whose words are gone is detached, not lost.
+    func testMarksMadeOnAnEarlierCopyFindTheirWordsOrAreDetached() async {
+        scriptFreshBook()
+        fake.onExchange = { [unowned self] _ in self.deliversU1() }
+        let m1 = Mark(id: "m1", kind: .question, start: 10, end: 19, text: "money now", question: "Why later?", answer: "Because.")
+        let m2 = Mark(id: "m2", kind: .highlight, start: 40, end: 50, text: "Banks lend")
+        fake.onAnnotations = { _, _ in Annotations(version: 3, updatedAt: nil, device: "iPad", marks: [m1, m2], inkB64: nil, position: 0.2, textVersion: 1) }
+        let page = FakePage()
+        page.found = [Reanchored(id: "m1", start: 31, end: 40, detached: false), Reanchored(id: "m2", start: 40, end: 50, detached: true)]
+        let s = session()
+        s.textVersion = 2
+        s.annotationPushDelay = 0
+        s.page = page
+        await s.open()
+        await s.pullAnnotations()
+        await s.reanchorIfNeeded()
+        XCTAssertEqual(page.asked.count, 1, "the page is asked once for the unit's marks")
+        XCTAssertEqual(s.marks.map(\.start), [31, 40])
+        XCTAssertEqual(s.marks.map { $0.detached ?? false }, [false, true])
+        XCTAssertEqual(s.marks[0].answer, "Because.", "the exchange rides along")
+        await s.pushAnnotations()
+        let put = fake.annotationPuts.last
+        XCTAssertEqual(put?.1.textVersion, 2, "anchored to this text now")
+        XCTAssertEqual(put?.1.marks.map(\.start), [31, 40])
+        XCTAssertEqual(put?.2, 3, "on top of the server's version")
+        await s.reanchorIfNeeded()
+        XCTAssertEqual(page.asked.count, 1, "done once; the marks are of this text")
+    }
+
+    /// The server's copy can arrive before the page is up: the job waits
+    /// for the page rather than being dropped.
+    func testFindingTheWordsWaitsForThePage() async {
+        scriptFreshBook()
+        fake.onExchange = { [unowned self] _ in self.deliversU1() }
+        fake.onAnnotations = { _, _ in Annotations(version: 1, updatedAt: nil, device: "iPad", marks: [Mark(id: "m1", kind: .highlight, start: 10, end: 19, text: "money now")], inkB64: nil, position: 0, textVersion: 1) }
+        let page = FakePage()
+        page.found = nil
+        let s = session()
+        s.textVersion = 2
+        s.page = page
+        await s.open()
+        await s.pullAnnotations()
+        await s.reanchorIfNeeded()
+        XCTAssertEqual(s.marks.map(\.start), [10], "not yet")
+        page.found = [Reanchored(id: "m1", start: 31, end: 40, detached: false)]
+        await s.reanchorIfNeeded()
+        XCTAssertEqual(s.marks.map(\.start), [31], "once the page is up")
+    }
+
+    /// The server's copy is of this text already: nothing to find again.
+    func testMarksOfTheCurrentTextAreLeftAlone() async {
+        scriptFreshBook()
+        fake.onExchange = { [unowned self] _ in self.deliversU1() }
+        fake.onAnnotations = { _, _ in Annotations(version: 1, updatedAt: nil, device: "iPad", marks: [Mark(id: "m1", kind: .highlight, start: 10, end: 19, text: "money now")], inkB64: nil, position: 0, textVersion: 2) }
+        let page = FakePage()
+        let s = session()
+        s.textVersion = 2
+        s.page = page
+        await s.open()
+        await s.pullAnnotations()
+        await s.reanchorIfNeeded()
+        XCTAssertTrue(page.asked.isEmpty)
+        XCTAssertEqual(s.marks.map(\.start), [10])
+    }
+
+    /// A revised copy replaced the text since this device last opened the
+    /// book: what it kept of the old text is dropped, and the server's
+    /// copy, which followed the chapters, is taken instead.
+    func testAChangedTextDropsWhatTheDeviceKeptOfTheOldOne() async {
+        scriptFreshBook()
+        fake.onExchange = { [unowned self] _ in self.deliversU1() }
+        let s = session()
+        s.textVersion = 1
+        await s.open()
+        s.addMark(kind: .highlight, start: 10, end: 40, text: "a model trained to do nothing")
+        s.saveInk(Data([1, 2, 3]))
+        s.persist()
+
+        let same = session()
+        same.textVersion = 1
+        await same.open()
+        XCTAssertEqual(same.marks.count, 1, "the same text: the marks kept here are the marks")
+        XCTAssertEqual(same.inkData, Data([1, 2, 3]))
+
+        let revised = session()
+        revised.textVersion = 2
+        await revised.open()
+        XCTAssertTrue(revised.marks.isEmpty, "a revised text: the marks kept here were of the old one")
+        XCTAssertNil(revised.inkData)
+    }
+
 }
 
 /// A device model that answers whatever it is asked.

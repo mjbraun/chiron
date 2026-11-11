@@ -388,10 +388,10 @@ func (s *Server) replaceReading(meta *Reading, size int64, chapters int) (follow
 
 // followChapters writes the annotations of the old units under the new
 // units they belong to: the unit with the same title, failing that the
-// unit in the same place if no title claimed it, failing that the last
-// unit, where the marks of a chapter that is gone wait. Marks that land
-// on the same unit are joined. Each copy says which text it was anchored
-// to, and the ink stays behind with the version.
+// unit in the same place if no chapter's title claims it, failing that
+// the last unit, where the marks of a chapter that is gone wait. Marks
+// that land on the same unit are joined. Each copy says which text it
+// was anchored to, and the ink stays behind with the version.
 func followChapters(from, to string, old, now []unitRef, textVersion int) (followed, error) {
 	var f followed
 	if len(now) == 0 {
@@ -401,6 +401,14 @@ func followChapters(from, to string, old, now []unitRef, textVersion int) (follo
 	for _, u := range now {
 		if _, dup := byTitle[u.title]; !dup {
 			byTitle[u.title] = u.id
+		}
+	}
+	// A chapter still in the book is its own, whether or not it had
+	// marks: another chapter's marks do not take its place.
+	claimed := map[string]bool{}
+	for _, u := range old {
+		if id, ok := byTitle[u.title]; ok {
+			claimed[id] = true
 		}
 	}
 	taken := map[string]bool{}
@@ -421,7 +429,7 @@ func followChapters(from, to string, old, now []unitRef, textVersion int) (follo
 		if _, done := target[u.id]; done || !contains(ordered, u.id) {
 			continue
 		}
-		if i < len(now) && !taken[now[i].id] {
+		if i < len(now) && !taken[now[i].id] && !claimed[now[i].id] {
 			target[u.id], taken[now[i].id] = now[i].id, true
 			f.Carried++
 			continue

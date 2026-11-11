@@ -697,6 +697,7 @@ final class Library: ObservableObject {
             title: info?.title ?? id,
             service: service, storage: storage, defaults: defaults)
         if let k = info?.kind { s.kind = k }
+        s.textVersion = info?.version ?? 0
         s.assets = bookAssets
         s.localTutor = LocalTutor.ifAvailable
         // A passage sent on from inside the book: the card opens over it,
@@ -763,13 +764,34 @@ final class Library: ObservableObject {
         return dir
     }
 
+    private func documentFile(_ id: String) -> URL { documentsDir.appendingPathComponent("\(id).pdf") }
+    private func documentVersionMarker(_ id: String) -> URL { documentsDir.appendingPathComponent("\(id).version") }
+
+    /// The copy kept here is of this version of the document, or there is
+    /// none: a revised copy put in place elsewhere is fetched anew.
+    private func cachedDocument(_ info: SubjectInfo) -> URL? {
+        let file = documentFile(info.id)
+        guard FileManager.default.fileExists(atPath: file.path) else { return nil }
+        let known = (try? String(contentsOf: documentVersionMarker(info.id), encoding: .utf8)).flatMap { Int($0.trimmingCharacters(in: .whitespacesAndNewlines)) } ?? 1
+        guard known == (info.version ?? 1) else {
+            try? FileManager.default.removeItem(at: file)
+            return nil
+        }
+        return file
+    }
+
+    private func keepDocument(_ data: Data, id: String, version: Int) throws {
+        try data.write(to: documentFile(id), options: .atomic)
+        try Data(String(version).utf8).write(to: documentVersionMarker(id), options: .atomic)
+    }
+
     /// The file is fetched once and kept, so the document opens offline.
     private func openDocument(_ info: SubjectInfo) async {
-        let file = documentsDir.appendingPathComponent("\(info.id).pdf")
-        if !FileManager.default.fileExists(atPath: file.path) {
+        let file = documentFile(info.id)
+        if cachedDocument(info) == nil {
             do {
                 let data = try await service.documentData(id: info.id)
-                try data.write(to: file, options: .atomic)
+                try keepDocument(data, id: info.id, version: info.version ?? 1)
             } catch {
                 shelfError = "The PDF could not be fetched: \(error.localizedDescription)"
                 return
@@ -903,20 +925,25 @@ final class Library: ObservableObject {
         }
     }
 
-    /// Off the shelf: a blog no longer followed, a page or an imported
-    /// book no longer wanted. What the reader wrote on it goes with it.
+    /// Off the shelf: a blog no longer followed, a page, an imported book
+    /// or a PDF no longer wanted. What the reader wrote on it goes with it.
     func forget(_ id: String) async {
-        if session?.subjectID == id { closeBook() }
+        if session?.subjectID == id || document?.id == id { closeBook() }
         if planning?.id == id { planning = nil }
         sessions[id] = nil
         let primer = subjects.first(where: { $0.id == id })?.isPrimer == true
         let isPiece = subjects.first(where: { $0.id == id })?.isPiece == true
+        let isPDF = subjects.first(where: { $0.id == id })?.isPDF == true
         if piece?.id == id { piece = nil }
         do {
             if isPiece {
                 try await writer.deletePiece(id: id)
             } else if primer {
                 try await service.deletePrimer(id: id)
+            } else if isPDF {
+                try await service.deleteDocument(id: id)
+                try? FileManager.default.removeItem(at: documentFile(id))
+                try? FileManager.default.removeItem(at: documentVersionMarker(id))
             } else {
                 try await service.forgetReading(id: id)
             }
@@ -961,6 +988,90 @@ final class Library: ObservableObject {
         } catch {
             shelfError = "That page could not be read: \(error.localizedDescription)"
         }
+    }
+
+    /// A revised copy in the place of a PDF or an imported book: the
+    /// shelf, the place in it and what the reader added stay with it, and
+    /// the copy replaced is kept as a version. Says in a line what became
+    /// of the ink or the chapters, or nil when it could not be done.
+    func replace(_ id: String, with url: URL) async -> String? {
+        let line = await put(id, inPlaceOf: url)
+        // A refusal changed nothing on the shelf, and the error stays up.
+        if line != nil { await refresh() }
+        return line
+    }
+
+    private func put(_ id: String, inPlaceOf url: URL) async -> String? {
+        guard let info = subjects.first(where: { $0.id == id }) else { return nil }
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        guard let data = try? Data(contentsOf: url) else {
+            shelfError = "\(url.lastPathComponent) could not be read."
+            return nil
+        }
+        if session?.subjectID == id || document?.id == id { closeBook() }
+        sessions[id] = nil
+        do {
+            if info.isPDF {
+                guard data.starts(with: Array("%PDF".utf8)), let revised = PDFDocument(data: data) else {
+                    shelfError = "\(url.lastPathComponent) is not a PDF."
+                    return nil
+                }
+                let currentData: Data
+                if let cached = cachedDocument(info), let kept = try? Data(contentsOf: cached) {
+                    currentData = kept
+                } else {
+                    currentData = try await service.documentData(id: id)
+                }
+                let current = PDFDocument(data: currentData)
+                let map = PageMap.map(old: current.map(PageMap.pages) ?? [], new: PageMap.pages(of: revised))
+                let out = try await service.replaceDocument(id: id, pages: revised.pageCount, pageMap: map, data: data)
+                try? keepDocument(data, id: id, version: out.document.version ?? 1)
+                shelfError = nil
+                return Self.inkLine(out.ink)
+            }
+            guard data.starts(with: [0x50, 0x4B, 0x03, 0x04]) else {
+                shelfError = "\(url.lastPathComponent) is not an EPUB."
+                return nil
+            }
+            let out = try await service.replaceReading(id: id, data: data)
+            shelfError = nil
+            return Self.chaptersLine(out.annotations)
+        } catch {
+            shelfError = "The revised copy could not be put in place: \(error.localizedDescription)"
+            return nil
+        }
+    }
+
+    /// A page read from the web, fetched again in its place.
+    func refetch(_ id: String) async -> String? {
+        if session?.subjectID == id { closeBook() }
+        sessions[id] = nil
+        do {
+            let out = try await service.refetchPage(id: id)
+            shelfError = nil
+            await refresh()
+            return Self.chaptersLine(out.annotations)
+        } catch {
+            shelfError = "The page could not be fetched again: \(error.localizedDescription)"
+            return nil
+        }
+    }
+
+    static func inkLine(_ ink: ReplacedDocument.InkCarried) -> String {
+        var parts = ["The revised copy is in place."]
+        if ink.carried > 0 { parts.append("Ink on \(ink.carried) \(ink.carried == 1 ? "page" : "pages") came with it.") }
+        if ink.detached > 0 { parts.append("Ink on \(ink.detached) \(ink.detached == 1 ? "page that is" : "pages that are") gone stays with the old version.") }
+        return parts.joined(separator: " ")
+    }
+
+    static func chaptersLine(_ f: ReplacedReading.ChaptersFollowed) -> String {
+        var parts = ["The revised copy is in place."]
+        if f.carried + f.moved > 0 {
+            parts.append("Your marks follow their chapters and find their words as each one opens; a mark whose passage is gone waits at the top of its chapter.")
+        }
+        if f.moved > 0 { parts.append("\(f.moved) \(f.moved == 1 ? "chapter is" : "chapters are") gone; its marks wait on the last chapter.") }
+        return parts.joined(separator: " ")
     }
 
     func importPDF(at url: URL, title: String? = nil) async {

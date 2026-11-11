@@ -436,7 +436,34 @@ if (posted.some((m) => m.type === "beat")) restoreFail("opening a chapter again 
 sandbox.window.webkit = undefined;
 const restoreCount = 12;
 
-const total = cases.length + choiceCases.length + positionCases.length + 1 + restoreCases.length + 1 + selectionCases + mathCases.length + 3 + 2 + 4 + takeCases + restoreCount;
-failed += selectionFailed + reportFailed + takeFailed + mathFailed + renderFailed + layoutFailed + restoreFailed;
+// Marks made on an earlier copy of the chapter find their words in the
+// revised one, or are detached when the words are gone.
+const revised = "Preface words first. A loan is money now against money later, and the later is the whole risk. Money now is the point. Collateral is the lender's answer. Money now is the point.";
+const reanchored = sandbox.reanchorIn(revised, [
+  { id: "a", start: 10, end: 19, text: "money now" },            // moved along by the preface
+  { id: "b", start: 140, end: 149, text: "Money now" },          // two occurrences: the nearer wins
+  { id: "b2", start: 90, end: 99, text: "Money now" },           // and the other, for a mark nearer it
+  { id: "c", start: 40, end: 50, text: "Banks lend" },           // gone with its chapter
+  { id: "d", start: 0, end: 5, text: "" },                       // nothing to look for
+  { id: "e", start: 95, end: 115, text: "Collateral  is the\nlender's answer" }, // whitespace differs
+]);
+const reanchorCases = [
+  [reanchored[0], 31, 40, false, "a mark finds its words past the inserted preface"],
+  [reanchored[1], 154, 163, false, "two occurrences: the one nearest the old place"],
+  [reanchored[2], 95, 104, false, "two occurrences: the other, for a mark nearer it"],
+  [reanchored[3], 40, 50, true, "words that are gone leave the mark detached, where it was"],
+  [reanchored[4], 0, 5, true, "a mark with no words is detached"],
+  [reanchored[5], 119, 152, false, "whitespace in the quote is not held against it"],
+];
+let reanchorFailed = 0;
+for (const [got, start, end, detached, why] of reanchorCases) {
+  if (got.start !== start || got.end !== end || got.detached !== detached) {
+    reanchorFailed++;
+    console.log(`FAIL reanchor: ${why}: got ${JSON.stringify(got)}`);
+  }
+}
+
+const total = reanchorCases.length + cases.length + choiceCases.length + positionCases.length + 1 + restoreCases.length + 1 + selectionCases + mathCases.length + 3 + 2 + 4 + takeCases + restoreCount;
+failed += reanchorFailed + selectionFailed + reportFailed + takeFailed + mathFailed + renderFailed + layoutFailed + restoreFailed;
 console.log(`${total - failed}/${total} book.js cases pass`);
 process.exit(failed ? 1 : 0);

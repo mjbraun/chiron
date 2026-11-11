@@ -819,3 +819,50 @@ Not built, and only if the reading asks for it: a feed that carries
 truncated content on purpose (the page is fetched only when the entry
 carries nothing at all), OPML, and a background refresh that moves the
 count while the app is closed.
+
+## 15. A revised copy in a document's place (done 2026-11-11)
+
+A PDF, an imported book or a page read from the web can be replaced by
+a revised copy under the same id, so the shelf, the place in it, the
+reading position and what the reader added stay with it. Decisions:
+
+- **Kinds.** PDF and EPUB by file ("Replace with a revised copy…" in the
+  row's menu); a page is fetched again ("Fetch the page again"). Built
+  books and primers are not replaced. PDFs can now be taken off the
+  shelf, with a confirm, since the menu was being touched.
+- **Versions.** The copy replaced is kept whole under `versions/<n>/`
+  beside the document: the file, its record, its layout and pictures,
+  and the annotations as they were, ink included. The row's menu lists
+  them ("Earlier versions"); restoring one is not built.
+- **PDF ink follows its pages.** The device reads both copies and sends a
+  page map (the new page of each old page, -1 for one that is gone):
+  pages with the same words first, then the page most like it when half
+  its words are shared, and a blank page keeps its place. Ink on a page
+  that is gone stays with the version. The reading position goes to
+  where the page before the gap went.
+- **Marks follow their chapters, then find their words.** Imported books
+  number their units by position, so a chapter added shifts every id.
+  The server moves each unit's annotations to the unit with the same
+  title, failing that the unit in the same place if no chapter's title
+  claims it, failing that the last unit, where the marks of a chapter
+  that is gone wait. Each moved copy carries `text_version`, the version
+  of the text its offsets belong to. The device, which alone has the
+  rendered text, finds each mark's words again when the chapter opens
+  (`reanchor` in book.js: the occurrence nearest the old place, with
+  whitespace ignored) and puts the result back as anchored to the
+  current version. A mark whose words are gone is `detached`: it waits
+  at the top of its chapter, in a strip the reader can open, with its
+  exchange intact and nothing painted on the wrong words. The card says
+  the passage is no longer in the text.
+- **Chapter ink stays with the version.** It is a drawing in the page's
+  coordinates, which the new text does not share.
+- **Devices.** The shelf row carries `version`; a device whose kept PDF
+  or chapter caches are of another version drops them and fetches anew.
+  Marks a device changed offline across a replacement are dropped with
+  them (the server's copy, which followed the chapters, wins); rare, and
+  noted here rather than built around.
+
+Routes: `PUT /documents/{doc}/file?pages=&map=`, `PUT
+/readings/{id}/file`, `POST /readings/{id}/refetch`. CLI: `chiron
+replace ID FILE`, `chiron refetch ID`. Harness: `replace`, `refetch`,
+`turn`.

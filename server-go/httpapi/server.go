@@ -618,8 +618,11 @@ func (s *Server) handleSubjects(w http.ResponseWriter, _ *http.Request) {
 		Pages int `json:"pages,omitempty"`
 		Page  int `json:"page,omitempty"`
 		// Documents and readings: which copy of the text this is, so a
-		// device knows when a revised copy replaced the one it holds.
-		Version int `json:"version,omitempty"`
+		// device knows when a revised copy replaced the one it holds, and
+		// the copies replaced. A page carries the address it came from.
+		Version  int       `json:"version,omitempty"`
+		Versions []Version `json:"versions,omitempty"`
+		URL      string    `json:"url,omitempty"`
 		// The shelf it is on, if any.
 		Shelf string `json:"shelf,omitempty"`
 		// When it last changed or was last opened, for ordering by recency.
@@ -639,7 +642,7 @@ func (s *Server) handleSubjects(w http.ResponseWriter, _ *http.Request) {
 		if sub.Kind == KindReading || sub.Kind == KindFeed {
 			r.Kind = sub.Kind
 			if m, err := readReadingMeta(s.readingsRoot(), sub.ID); err == nil {
-				r.Version = m.Version
+				r.Version, r.Versions, r.URL = m.Version, m.Versions, m.URL
 			}
 		}
 		if sub.Kind == KindFeed {
@@ -665,7 +668,7 @@ func (s *Server) handleSubjects(w http.ResponseWriter, _ *http.Request) {
 		})
 	}
 	for _, d := range s.documents() {
-		out = append(out, row{ID: d.ID, Title: d.Title, Kind: "pdf", Pages: d.Pages, Page: d.Page, Version: d.Version, Shelf: s.shelves.shelfOf(d.ID),
+		out = append(out, row{ID: d.ID, Title: d.Title, Kind: "pdf", Pages: d.Pages, Page: d.Page, Version: d.Version, Versions: d.Versions, Shelf: s.shelves.shelfOf(d.ID),
 			UpdatedAt: s.updatedAt(d.ID, stamp(d.ImportedAt), mtime(s.documentPath(d.ID)))})
 	}
 	for _, p := range s.pieceRows() {

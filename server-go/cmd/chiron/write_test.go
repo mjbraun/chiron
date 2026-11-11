@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -53,6 +54,10 @@ func (f *writeFake) serve(w http.ResponseWriter, r *http.Request) {
 		enc.Encode(map[string]any{"id": "x"})
 	case key == "POST /documents":
 		enc.Encode(map[string]any{"id": "doc-1"})
+	case key == "PUT /documents/doc-1/file":
+		enc.Encode(map[string]any{"document": map[string]any{"id": "doc-1", "version": 2}, "ink": map[string]int{"carried": 1}})
+	case key == "PUT /readings/read-1/file", key == "POST /readings/read-1/refetch":
+		enc.Encode(map[string]any{"reading": map[string]any{"id": "read-1", "version": 2}})
 	case key == "GET /shelves":
 		enc.Encode(map[string]any{"shelves": f.shelves})
 	case key == "POST /shelves":
@@ -125,6 +130,37 @@ func TestPDFGoesUpWithItsPageCount(t *testing.T) {
 		}
 	}
 	t.Fatalf("no upload: %v", f.seen)
+}
+
+func TestAReplacementGoesToTheRowsOwnRoute(t *testing.T) {
+	c, f := writeClient(t)
+	pdf := file(t, "paper-v2.pdf", "%PDF-1.4\n1 0 obj << /Type /Page >> endobj\n2 0 obj << /Type /Page >> endobj\n%%EOF")
+	out, err := run(c, "replace", []string{"doc-1", pdf}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, `"version": 2`) {
+		t.Fatalf("answer: %s", out)
+	}
+	if body, ok := f.raw["/documents/doc-1/file?pages=2"]; !ok || !strings.HasPrefix(string(body), "%PDF") {
+		t.Fatalf("the PDF went up with its page count: %v", f.seen)
+	}
+	epub := file(t, "book-v2.epub", "PK\x03\x04 a book")
+	if _, err := run(c, "replace", []string{"read-1", epub}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if body, ok := f.raw["/readings/read-1/file"]; !ok || !strings.HasPrefix(string(body), "PK") {
+		t.Fatalf("the book went up: %v", f.seen)
+	}
+	if _, err := run(c, "replace", []string{"ai", pdf}, nil); err == nil {
+		t.Fatal("a built book is not replaced")
+	}
+	if _, err := run(c, "refetch", []string{"read-1"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(f.seen, "POST /readings/read-1/refetch") {
+		t.Fatalf("refetch: %v", f.seen)
+	}
 }
 
 func TestShelveMakesTheShelfOnlyWhenThereIsNone(t *testing.T) {

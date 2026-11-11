@@ -64,6 +64,12 @@ struct AskCard: View {
                 .help("Close (Esc)")
             }
 
+            if asking?.mark.detached == true {
+                Label("This passage is no longer in the text; the exchange about it is kept.", systemImage: "link.badge.plus")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+
             if let a = asking, let q = a.mark.question {
                 ScrollViewReader { proxy in
                     ScrollView {

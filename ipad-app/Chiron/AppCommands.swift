@@ -119,7 +119,18 @@ enum AppCommands {
             library.scope = scope
         case "import":
             guard let path = args["path"] as? String else { throw Failure.badArguments("import needs path") }
-            await library.importPDF(at: URL(fileURLWithPath: path))
+            let url = URL(fileURLWithPath: path)
+            if url.pathExtension.lowercased() == "epub" {
+                await library.importBook(at: url)
+            } else {
+                await library.importPDF(at: url)
+            }
+        case "replace":
+            guard let id = args["subject"] as? String, let path = args["path"] as? String else { throw Failure.badArguments("replace needs subject and path") }
+            return ["outcome": await library.replace(id, with: URL(fileURLWithPath: path)) ?? ""]
+        case "refetch":
+            guard let id = args["subject"] as? String else { throw Failure.badArguments("refetch needs subject") }
+            return ["outcome": await library.refetch(id) ?? ""]
         case "pdf/page":
             guard let d = library.document else { throw Failure.noBook }
             guard let page = args["page"] as? Int else { throw Failure.badArguments("pdf/page needs page") }
@@ -340,6 +351,11 @@ enum AppCommands {
             session.beginCheck()
         case "contents":
             session.contentsShown.toggle()
+        case "turn":
+            // Development only: to a chapter of a book read as it is, by unit.
+            guard let unit = args["unit"] as? String else { throw Failure.badArguments("turn needs unit") }
+            guard let entry = session.bookState?.spine.first(where: { $0.unit == unit }) else { throw Failure.badArguments("no chapter \(unit)") }
+            await session.turnTo(entry)
         case "about":
             if session.about == nil { session.showAbout() } else { session.about = nil }
         case "chrome":
@@ -481,7 +497,7 @@ enum AppCommands {
             "settings_card": library.settingsShown,
             "break_time": library.breakTime,
             "capture_answer": library.captureAnswer ?? "",
-            "shelf_rows": library.subjects.map { ["id": $0.id, "kind": $0.kind ?? "book", "status": $0.status ?? "", "scale": $0.scale ?? "", "progress": $0.progress ?? "", "shelf": $0.shelf ?? "", "unread": $0.unread ?? 0, "updated": $0.updatedAt ?? ""] },
+            "shelf_rows": library.subjects.map { ["id": $0.id, "kind": $0.kind ?? "book", "status": $0.status ?? "", "scale": $0.scale ?? "", "progress": $0.progress ?? "", "shelf": $0.shelf ?? "", "unread": $0.unread ?? 0, "updated": $0.updatedAt ?? "", "version": $0.version ?? 0] },
             "shelves": library.shelves.map { ["id": $0.id, "name": $0.name, "subjects": $0.subjects] },
             "open_shelf": { if case .shelf(let id) = library.scope { return id } else { return "" } }(),
             "scope": library.scope?.harness ?? "",
@@ -559,7 +575,7 @@ enum AppCommands {
             out["canvas_frame"] = ReaderView.Coordinator.probe?.canvasFrame ?? ""
             #endif
             out["flagged"] = Array(s.flagged).sorted()
-            out["marks"] = s.marks.map { ["id": $0.id, "kind": $0.kind.rawValue, "text": $0.text, "answered": $0.answer != nil, "turns": $0.history.count] }
+            out["marks"] = s.marks.map { ["id": $0.id, "kind": $0.kind.rawValue, "text": $0.text, "answered": $0.answer != nil, "turns": $0.history.count, "detached": $0.detached ?? false] }
             if let a = s.asking {
                 out["asking"] = ["question": a.mark.question ?? "", "busy": a.busy, "answered": a.mark.answer != nil, "error": a.error ?? "", "turns": a.mark.history.count]
             }

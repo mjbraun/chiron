@@ -32,6 +32,9 @@ const writeUsage = `  chiron write new -title T [-file F] [-prompt P]
   chiron write export ID               the piece as Markdown, to stdout
   chiron pdf FILE [-title T]           put a PDF in the library
   chiron shelve ID -shelf NAME         file a row on a shelf, made if need be
+  chiron replace ID FILE               a revised PDF or EPUB in the row's place; the
+                                       old copy is kept as a version
+  chiron refetch ID                    a page read from the web, fetched again
 `
 
 func (c *client) write(args []string) (string, error) {
@@ -273,6 +276,64 @@ func (c *client) pdf(args []string) (string, error) {
 	}
 	req.Header.Set("Authorization", "Bearer "+c.key)
 	req.Header.Set("Content-Type", "application/pdf")
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusOK {
+		return "", &apiError{status: resp.StatusCode, detail: strings.TrimSpace(string(body))}
+	}
+	var out json.RawMessage = body
+	return pretty(out), nil
+}
+
+// replace puts a revised copy of a PDF or an imported book in the row's
+// place, under the same id: the shelf, the place in it and what the
+// reader added stay with it. A PDF's pages are taken to be where they
+// were; the app, which reads both copies, says where each page went.
+func (c *client) replace(args []string) (string, error) {
+	if len(args) < 2 || strings.HasPrefix(args[0], "-") || strings.HasPrefix(args[1], "-") {
+		return "", fmt.Errorf("%w: replace needs an id and a file", errUsage)
+	}
+	id, path := args[0], args[1]
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return "", err
+	}
+	var route, kind string
+	switch {
+	case strings.HasPrefix(id, "doc-"):
+		pages := len(pdfPage.FindAll(data, -1))
+		q := url.Values{"pages": {fmt.Sprint(pages)}}
+		route, kind = "/documents/"+id+"/file?"+q.Encode(), "application/pdf"
+	case strings.HasPrefix(id, "read-"):
+		route, kind = "/readings/"+id+"/file", "application/epub+zip"
+	default:
+		return "", fmt.Errorf("%w: only a PDF (doc-...) or an imported book (read-...) is replaced", errUsage)
+	}
+	return c.send("PUT", route, kind, data)
+}
+
+// refetch reads a page from the web again, in its place on the shelf.
+func (c *client) refetch(args []string) (string, error) {
+	if len(args) == 0 || strings.HasPrefix(args[0], "-") {
+		return "", fmt.Errorf("%w: refetch needs an id", errUsage)
+	}
+	return c.send("POST", "/readings/"+args[0]+"/refetch", "", nil)
+}
+
+// send is a request with a body that is not JSON, answered with JSON.
+func (c *client) send(method, route, contentType string, data []byte) (string, error) {
+	req, err := http.NewRequest(method, c.url+route, bytes.NewReader(data))
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Authorization", "Bearer "+c.key)
+	if contentType != "" {
+		req.Header.Set("Content-Type", contentType)
+	}
 	resp, err := c.http.Do(req)
 	if err != nil {
 		return "", err

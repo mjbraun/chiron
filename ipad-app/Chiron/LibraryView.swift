@@ -250,6 +250,8 @@ struct LibraryRow: View {
     var showShelf = true
     var dense = false
     @State private var confirmingDelete = false
+    @State private var replacing = false
+    @State private var outcome: String?
 
     private var openable: Bool { subject.drafting || (!subject.authoring && !subject.failed) }
     private var isOpen: Bool { subject.id == library.activeSubjectID }
@@ -315,12 +317,25 @@ struct LibraryRow: View {
         // Filed by dragging onto a shelf in the sidebar, or by the menu for
         // a hand that would rather not drag.
         .draggable(subject.id)
-        // A piece is the writer's own words, and its revisions go with it.
-        .confirmationDialog("Delete \"\(subject.title)\"?", isPresented: $confirmingDelete, titleVisibility: .visible) {
-            Button("Delete the piece and its revisions", role: .destructive) {
+        // A piece is the writer's own words, and its revisions go with it;
+        // a PDF's ink goes with the PDF.
+        .confirmationDialog(subject.isPiece ? "Delete \"\(subject.title)\"?" : "Take \"\(subject.title)\" off the shelf?",
+                            isPresented: $confirmingDelete, titleVisibility: .visible) {
+            Button(subject.isPiece ? "Delete the piece and its revisions" : "Take it off the shelf, ink and all", role: .destructive) {
                 Task { await library.forget(subject.id) }
             }
             Button("Keep it", role: .cancel) {}
+        }
+        // A revised copy of a PDF or an imported book, put in its place.
+        .fileImporter(isPresented: $replacing, allowedContentTypes: subject.isPDF ? [.pdf] : [.epub]) { result in
+            if case .success(let url) = result {
+                Task { outcome = await library.replace(subject.id, with: url) }
+            }
+        }
+        .alert("Replaced", isPresented: Binding(get: { outcome != nil }, set: { if !$0 { outcome = nil } })) {
+            Button("OK") { outcome = nil }
+        } message: {
+            Text(outcome ?? "")
         }
         .contextMenu {
             Menu("Move to") {
@@ -339,9 +354,31 @@ struct LibraryRow: View {
                     .disabled(subject.shelf == shelf.id)
                 }
             }
-            if subject.isFeed || subject.isReading || subject.isPrimer || subject.isPiece {
+            if subject.replaceable {
+                Button {
+                    replacing = true
+                } label: {
+                    Label("Replace with a revised copy…", systemImage: "arrow.triangle.2.circlepath.doc.on.clipboard")
+                }
+            }
+            if subject.isPage {
+                Button {
+                    Task { outcome = await library.refetch(subject.id) }
+                } label: {
+                    Label("Fetch the page again", systemImage: "arrow.clockwise")
+                }
+            }
+            if let versions = subject.versions, !versions.isEmpty {
+                Menu("Earlier versions") {
+                    ForEach(versions) { v in
+                        Button(Self.versionLine(v)) {}.disabled(true)
+                    }
+                    Text("Kept on the server with their ink and marks.")
+                }
+            }
+            if subject.isFeed || subject.isReading || subject.isPrimer || subject.isPiece || subject.isPDF {
                 Button(role: .destructive) {
-                    if subject.isPiece {
+                    if subject.isPiece || subject.isPDF {
                         confirmingDelete = true
                     } else {
                         Task { await library.forget(subject.id) }
@@ -352,6 +389,18 @@ struct LibraryRow: View {
                 .disabled(subject.authoring || subject.building)
             }
         }
+    }
+
+    /// A version as the menu lists it: its number, when it was the copy
+    /// in use, and its size in pages or chapters.
+    static func versionLine(_ v: TextVersion) -> String {
+        var line = "Version \(v.n)"
+        if let date = ISO8601DateFormatter().date(from: v.at) {
+            line += " · " + date.formatted(date: .abbreviated, time: .omitted)
+        }
+        if let p = v.pages, p > 0 { line += " · \(p) \(p == 1 ? "page" : "pages")" }
+        if let c = v.chapters, c > 0 { line += " · \(c) \(c == 1 ? "chapter" : "chapters")" }
+        return line
     }
 
     /// At the row's end, what most wants seeing: work in progress, what is

@@ -321,6 +321,30 @@ func TestARevisedBookKeepsItsIdAndItsMarksFollowTheirChapters(t *testing.T) {
 	}
 }
 
+// A chapter that is still in the book is its own even when nothing was
+// marked on it: the marks of a chapter that is gone do not take its place
+// because it happens to be where theirs was.
+func TestACutChaptersMarksDoNotLandOnAChapterThatStays(t *testing.T) {
+	s := newServer(t, "")
+	s.cfg.ReadingsDir = t.TempDir()
+	lending := "A loan is money now against money later. " + filler
+	who := "Banks lend because deposits cost less than loans earn. " + filler
+	collateral := "Collateral is the lender's answer to not knowing. " + filler
+	meta := importEPUB(t, s, epubOf(t, "A Borrowed Book", [][2]string{{"What Lending Is", lending}, {"Who Lends, and Why", who}, {"Collateral", collateral}}))
+	do(t, s, "PUT", "/annotations/"+meta.ID+"/u2", `{"marks":[{"id":"m2","kind":"highlight","start":0,"end":10,"text":"Banks lend"}],"base_version":0}`, "")
+	w := putFile(t, s, "/readings/"+meta.ID+"/file", epubOf(t, "A Borrowed Book", [][2]string{{"Preface", "Why this book. " + filler}, {"What Lending Is", lending}, {"Collateral", collateral}}))
+	if w.Code != http.StatusOK {
+		t.Fatalf("replace: %d %s", w.Code, w.Body)
+	}
+	if _, code := unitAnnotations(t, s, meta.ID, "u2"); code != http.StatusNotFound {
+		t.Fatalf("What Lending Is, now u2, has no marks of its own and takes none: %d", code)
+	}
+	a3, _ := unitAnnotations(t, s, meta.ID, "u3")
+	if ids := markIDs(t, a3.Marks); len(ids) != 1 || ids[0] != "m2" {
+		t.Fatalf("the cut chapter's marks wait on the last unit: %+v", a3)
+	}
+}
+
 func TestAPageFetchedAgainKeepsItsIdAndItsMarks(t *testing.T) {
 	s := newServer(t, "")
 	s.cfg.ReadingsDir = t.TempDir()

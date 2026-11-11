@@ -301,19 +301,34 @@ struct SubjectInfo: Codable, Identifiable {
     /// When it last changed or was last opened (RFC3339), for ordering the
     /// shelf by recency; a server before this sends nothing.
     let updatedAt: String?
+    /// Documents and readings: which copy of the text this is (1 as
+    /// imported, one more for each revised copy put in its place), the
+    /// copies replaced, and for a page the address it came from.
+    let version: Int?
+    let versions: [TextVersion]?
+    let url: String?
 
     init(id: String, title: String, unitsTotal: Int? = nil, unitsCleared: Int? = nil, currentUnit: String? = nil,
          debt: Int? = nil, kind: String? = nil, status: String? = nil, error: String? = nil,
          source: PrimerSource? = nil, capturedAt: String? = nil, scale: String? = nil, book: String? = nil,
          progress: String? = nil, shelf: String? = nil, pages: Int? = nil, page: Int? = nil,
-         unread: Int? = nil, updatedAt: String? = nil) {
+         unread: Int? = nil, updatedAt: String? = nil, version: Int? = nil, versions: [TextVersion]? = nil,
+         url: String? = nil) {
         self.id = id; self.title = title; self.unitsTotal = unitsTotal; self.unitsCleared = unitsCleared
         self.currentUnit = currentUnit; self.debt = debt; self.kind = kind; self.status = status
         self.error = error; self.source = source; self.capturedAt = capturedAt
         self.scale = scale; self.book = book; self.progress = progress
         self.shelf = shelf.flatMap { $0.isEmpty ? nil : $0 }
         self.pages = pages; self.page = page; self.unread = unread; self.updatedAt = updatedAt
+        self.version = version; self.versions = versions; self.url = url
     }
+
+    /// A reading that came from a web address is fetched again rather
+    /// than replaced by a file.
+    var isPage: Bool { isReading && !(url ?? "").isEmpty }
+    /// What a revised copy can be put in place of: a PDF, or a book
+    /// imported as a file.
+    var replaceable: Bool { isPDF || (isReading && !isPage) }
 
     /// The recency stamp as a moment; nil when the server sent none.
     var updated: Date? {
@@ -382,13 +397,24 @@ struct SubjectInfo: Codable, Identifiable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, title, debt, kind, status, error, source, scale, book, progress, shelf, pages, page, unread
+        case id, title, debt, kind, status, error, source, scale, book, progress, shelf, pages, page, unread, version, versions, url
         case unitsTotal = "units_total"
         case unitsCleared = "units_cleared"
         case currentUnit = "current_unit"
         case capturedAt = "captured_at"
         case updatedAt = "updated_at"
     }
+}
+
+/// A copy of a document's text that a revised copy replaced: when it
+/// became the current one, and how big it was.
+struct TextVersion: Codable, Equatable, Identifiable {
+    let n: Int
+    let at: String
+    let size: Int64
+    var pages: Int?
+    var chapters: Int?
+    var id: Int { n }
 }
 
 struct PrimerSource: Codable, Equatable {
@@ -832,6 +858,9 @@ struct Mark: Codable, Identifiable, Equatable {
     let start: Int
     let end: Int
     let text: String
+    /// The words are no longer in the text, since a revised copy replaced
+    /// it; the mark waits at the chapter's top, its exchange intact.
+    var detached: Bool?
     var question: String?
     var answer: String?
     /// Who wrote the answer and when; nil for an answer the device gave.
@@ -884,11 +913,16 @@ struct Annotations: Codable, Equatable {
     var marks: [Mark]
     var inkB64: String?
     var position: Double
+    /// The version of the text the marks were anchored to, set by the
+    /// server when a revised copy replaced it; the device finds the
+    /// marks' words again and sets it to the current version.
+    var textVersion: Int?
 
     enum CodingKeys: String, CodingKey {
         case version, device, marks, position
         case updatedAt = "updated_at"
         case inkB64 = "ink_b64"
+        case textVersion = "text_version"
     }
 
     var ink: Data? { inkB64.flatMap { Data(base64Encoded: $0) } }
@@ -939,9 +973,36 @@ struct Document: Codable, Equatable {
     let pages: Int
     var page: Int
     var position: Double
+    var version: Int?
+    var versions: [TextVersion]?
 
-    init(id: String, title: String, pages: Int, page: Int = 0, position: Double = 0) {
+    init(id: String, title: String, pages: Int, page: Int = 0, position: Double = 0, version: Int? = nil, versions: [TextVersion]? = nil) {
         self.id = id; self.title = title; self.pages = pages; self.page = page; self.position = position
+        self.version = version; self.versions = versions
+    }
+}
+
+/// What came of putting a revised PDF in place: the document as it now
+/// is, and how its ink fared.
+struct ReplacedDocument: Codable, Equatable {
+    let document: Document
+    let ink: InkCarried
+    struct InkCarried: Codable, Equatable {
+        let carried: Int
+        let detached: Int
+    }
+}
+
+/// What came of putting a revised book or page in place: the reading as
+/// it now is, and how its chapters' annotations fared.
+struct ReplacedReading: Codable, Equatable {
+    let reading: ImportedBook
+    let annotations: ChaptersFollowed
+    struct ChaptersFollowed: Codable, Equatable {
+        /// Chapters found in the revision, by title or in their place.
+        let carried: Int
+        /// Chapters gone from it; their marks wait on the last chapter.
+        let moved: Int
     }
 }
 

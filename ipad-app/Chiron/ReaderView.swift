@@ -427,11 +427,22 @@ struct ReaderView: UIViewRepresentable {
         func apply(marks: [Mark]) {
             guard pageReady, marks != appliedMarks else { return }
             appliedMarks = marks
-            let list = marks.map { ["id": $0.id, "kind": $0.kind.rawValue, "start": $0.start, "end": $0.end] as [String: Any] }
-            if let data = try? JSONSerialization.data(withJSONObject: list),
-               let json = String(data: data, encoding: .utf8) {
-                web?.evaluateJavaScript("applyMarks(\(json))")
+            let placed = marks.filter { $0.detached != true }
+            let list = placed.map { ["id": $0.id, "kind": $0.kind.rawValue, "start": $0.start, "end": $0.end] as [String: Any] }
+            let detached = marks.filter { $0.detached == true }.map { ["id": $0.id, "kind": $0.kind.rawValue, "text": $0.text] as [String: Any] }
+            if let data = try? JSONSerialization.data(withJSONObject: list), let json = String(data: data, encoding: .utf8),
+               let gone = try? JSONSerialization.data(withJSONObject: detached), let goneJSON = String(data: gone, encoding: .utf8) {
+                web?.evaluateJavaScript("applyMarks(\(json)); showDetached(\(goneJSON))")
             }
+        }
+
+        func reanchor(_ marks: [Mark]) async -> [Reanchored]? {
+            guard let web, pageReady else { return nil }
+            let list = marks.map { ["id": $0.id, "start": $0.start, "end": $0.end, "text": $0.text] as [String: Any] }
+            guard let data = try? JSONSerialization.data(withJSONObject: list), let json = String(data: data, encoding: .utf8),
+                  let out = try? await web.evaluateJavaScript("JSON.stringify(reanchor(\(json)))") as? String,
+                  let found = try? JSONDecoder().decode([Reanchored].self, from: Data(out.utf8)) else { return [] }
+            return found
         }
 
         /// The page measures from the top of its content, which sits below
@@ -559,7 +570,10 @@ struct ReaderView: UIViewRepresentable {
                         guard let self else { return }
                         self.pageReady = true
                         self.applySelecting()
-                        Task { @MainActor in self.apply(marks: self.session.marks) }
+                        Task { @MainActor in
+                            await self.session.reanchorIfNeeded()
+                            self.apply(marks: self.session.marks)
+                        }
                     }
                 }
             case "focus":

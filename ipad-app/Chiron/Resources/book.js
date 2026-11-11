@@ -207,7 +207,7 @@ function markableTextNodes() {
     acceptNode: (n) => {
       if (!n.nodeValue) return NodeFilter.FILTER_REJECT;
       for (let el = n.parentElement; el && el !== root; el = el.parentElement) {
-        if (el.classList.contains("beat") || el.classList.contains("katex-mathml")) {
+        if (el.classList.contains("beat") || el.classList.contains("katex-mathml") || el.classList.contains("detached")) {
           return NodeFilter.FILTER_REJECT;
         }
         if (el.tagName === "SCRIPT" || el.tagName === "STYLE") return NodeFilter.FILTER_REJECT;
@@ -336,6 +336,69 @@ function findText(query) {
   const m = new RegExp(needle).exec(text);
   if (!m) return null;
   return { start: m.index, end: m.index + m[0].length, text: m[0] };
+}
+
+/* Where each mark's words are in text now, for marks made on an earlier
+ * copy of the chapter: the occurrence nearest the mark's old place, with
+ * whitespace differences ignored, or detached when the words are gone.
+ * Pure, so the tests can run it; reanchor() runs it on the article. */
+function reanchorIn(text, marks) {
+  return marks.map((m) => {
+    const words = (m.text || "").trim();
+    const gone = { id: m.id, start: m.start, end: m.end, detached: true };
+    if (!words) return gone;
+    const needle = words.split(/\s+/).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("\\s+");
+    const re = new RegExp(needle, "g");
+    let best = null;
+    for (let hit = re.exec(text); hit; hit = re.exec(text)) {
+      if (!best || Math.abs(hit.index - m.start) < Math.abs(best.start - m.start)) {
+        best = { start: hit.index, end: hit.index + hit[0].length };
+      }
+    }
+    return best ? { id: m.id, start: best.start, end: best.end, detached: false } : gone;
+  });
+}
+
+function reanchor(marks) {
+  return reanchorIn(articleText(), marks);
+}
+
+/* Marks whose words are no longer in the chapter wait at its top, each a
+ * line the reader opens as they would its badge. The aside is outside
+ * the markable text, so it moves no offsets. */
+function showDetached(list) {
+  const chapter = document.getElementById("chapter");
+  if (!chapter) return;
+  let aside = document.getElementById("detached");
+  if (!list.length) {
+    if (aside) aside.remove();
+    return;
+  }
+  if (!aside) {
+    aside = document.createElement("aside");
+    aside.id = "detached";
+    aside.className = "detached";
+    chapter.insertBefore(aside, chapter.firstChild);
+  }
+  aside.innerHTML = "";
+  const title = document.createElement("p");
+  title.className = "detached-title";
+  title.textContent = list.length === 1
+    ? "A note whose passage is no longer in the text"
+    : `${list.length} notes whose passages are no longer in the text`;
+  aside.appendChild(title);
+  for (const m of list) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "detached-mark mark-" + m.kind;
+    b.dataset.id = m.id;
+    b.textContent = m.text;
+    b.addEventListener("click", (e) => {
+      e.stopPropagation();
+      post({ type: "mark", id: m.id });
+    });
+    aside.appendChild(b);
+  }
 }
 
 /* Wrap [start, end) in <mark> elements, one per text-node segment. */

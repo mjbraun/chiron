@@ -20,6 +20,13 @@ symptom, the cause, what to do. Add to it in the same commit as the fix.
   radio that idled between probes time to wake. `ConnectedBadgeTests`
   stands a `URLProtocol` server up behind the shared session for this;
   the pattern serves any test of the transport.
+- **A UI test that turns the page right after marking loses the push
+  (2026-11-11).** A mark goes up after a two-second pause, and the push
+  sends the unit open at that moment; turn inside the pause and the old
+  unit stays dirty until it is next opened. Wait before turning. Also:
+  the Simulator's server keeps what earlier runs imported, so a test
+  finds its own import by diffing the shelf before and after, never by
+  taking the last row of its kind.
 - **A selecting tool must not switch the page's scrolling off (2026-11-11).**
   `scrollView.isScrollEnabled = false` on the reader's web view, there so
   a finger's drag selects instead of scrolling, also stopped a trackpad

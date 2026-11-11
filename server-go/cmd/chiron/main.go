@@ -121,6 +121,10 @@ func run(c *client, cmd string, args []string, stdin io.Reader) (string, error) 
 		return c.pdf(args)
 	case "shelve":
 		return c.shelve(args)
+	case "replace":
+		return c.replace(args)
+	case "refetch":
+		return c.refetch(args)
 	default:
 		return "", fmt.Errorf("%w: unknown command %q", errUsage, cmd)
 	}
