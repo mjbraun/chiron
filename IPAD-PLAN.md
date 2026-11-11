@@ -827,13 +827,21 @@ a revised copy under the same id, so the shelf, the place in it, the
 reading position and what the reader added stay with it. Decisions:
 
 - **Kinds.** PDF and EPUB by file ("Replace with a revised copy…" in the
-  row's menu); a page is fetched again ("Fetch the page again"). Built
-  books and primers are not replaced. PDFs can now be taken off the
-  shelf, with a confirm, since the menu was being touched.
+  row's menu); a page is fetched again ("Fetch the page again"). A
+  primer's text is replaced by a revised Markdown, from the row or from
+  the reader's Chapter menu, which also exports it. A built book is
+  revised a chapter at a time from the reader's Chapter menu: the
+  chapter's canon.md is the text; the chapter the reader sees is
+  authored from it, so the revision is what the next authoring writes
+  from (the stored chapter is dropped), and most marks will detach. PDFs
+  can now be taken off the shelf, with a confirm, since the menu was
+  being touched.
 - **Versions.** The copy replaced is kept whole under `versions/<n>/`
   beside the document: the file, its record, its layout and pictures,
-  and the annotations as they were, ink included. The row's menu lists
-  them ("Earlier versions"); restoring one is not built.
+  and the annotations as they were, ink included. A chapter's text goes
+  under the subject's `state/versions/<unit>/<n>/`, and the subject's
+  `text-version.json` counts. The row's menu lists them ("Earlier
+  versions"); restoring one is not built.
 - **PDF ink follows its pages.** The device reads both copies and sends a
   page map (the new page of each old page, -1 for one that is gone):
   pages with the same words first, then the page most like it when half
@@ -863,6 +871,7 @@ reading position and what the reader added stay with it. Decisions:
   noted here rather than built around.
 
 Routes: `PUT /documents/{doc}/file?pages=&map=`, `PUT
-/readings/{id}/file`, `POST /readings/{id}/refetch`. CLI: `chiron
-replace ID FILE`, `chiron refetch ID`. Harness: `replace`, `refetch`,
-`turn`.
+/readings/{id}/file`, `POST /readings/{id}/refetch`, `GET/PUT
+/subjects/{id}/units/{unit}/text`. CLI: `chiron replace ID FILE [-unit
+U]`, `chiron refetch ID`, `chiron text ID [-unit U]`. Harness:
+`replace` (with `unit` for a chapter), `refetch`, `turn`.

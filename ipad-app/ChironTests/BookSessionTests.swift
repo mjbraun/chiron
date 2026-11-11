@@ -140,6 +140,13 @@ final class FakeService: ChironService {
     var replacedDocuments: [(String, Int, [Int], Data)] = []
     var replacedReadings: [(String, Data)] = []
     var refetched: [String] = []
+    var replacedTexts: [(String, String, String)] = []
+    var onUnitText: (String, String) throws -> String = { _, _ in "## A chapter\n\nIts text.\n" }
+    func unitText(subject: String, unit: String) async throws -> String { try onUnitText(subject, unit) }
+    func replaceUnitText(subject: String, unit: String, markdown: String) async throws -> TextReplaced {
+        replacedTexts.append((subject, unit, markdown))
+        return TextReplaced(unit: unit, version: 2, versions: nil)
+    }
     func replaceDocument(id: String, pages: Int, pageMap: [Int], data: Data) async throws -> ReplacedDocument {
         replacedDocuments.append((id, pages, pageMap, data))
         return ReplacedDocument(document: Document(id: id, title: "t", pages: pages, version: 2), ink: .init(carried: 0, detached: 0))

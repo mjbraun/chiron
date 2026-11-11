@@ -32,9 +32,12 @@ const writeUsage = `  chiron write new -title T [-file F] [-prompt P]
   chiron write export ID               the piece as Markdown, to stdout
   chiron pdf FILE [-title T]           put a PDF in the library
   chiron shelve ID -shelf NAME         file a row on a shelf, made if need be
-  chiron replace ID FILE               a revised PDF or EPUB in the row's place; the
-                                       old copy is kept as a version
+  chiron replace ID FILE [-unit U]     a revised copy in the row's place, the old one
+                                       kept as a version: a PDF or an EPUB whole; a
+                                       primer's text, or one chapter (-unit) of a
+                                       built book, as markdown
   chiron refetch ID                    a page read from the web, fetched again
+  chiron text ID [-unit U]             a primer's text, or a chapter's, as markdown
 `
 
 func (c *client) write(args []string) (string, error) {
@@ -298,6 +301,11 @@ func (c *client) replace(args []string) (string, error) {
 		return "", fmt.Errorf("%w: replace needs an id and a file", errUsage)
 	}
 	id, path := args[0], args[1]
+	fs := flags("replace", args)
+	unit := fs.String("unit", "", "the chapter, for a built book; a primer has one")
+	if err := fs.Parse(args[2:]); err != nil {
+		return "", fmt.Errorf("%w: %v", errUsage, err)
+	}
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return "", err
@@ -311,9 +319,54 @@ func (c *client) replace(args []string) (string, error) {
 	case strings.HasPrefix(id, "read-"):
 		route, kind = "/readings/"+id+"/file", "application/epub+zip"
 	default:
-		return "", fmt.Errorf("%w: only a PDF (doc-...) or an imported book (read-...) is replaced", errUsage)
+		u, err := unitOf(id, *unit)
+		if err != nil {
+			return "", err
+		}
+		route, kind = "/subjects/"+id+"/units/"+u+"/text", "text/markdown"
 	}
 	return c.send("PUT", route, kind, data)
+}
+
+// unitOf is the chapter a text command is about: a primer has the one.
+func unitOf(id, unit string) (string, error) {
+	if unit != "" {
+		return unit, nil
+	}
+	if strings.HasPrefix(id, "primer-") {
+		return "p1", nil
+	}
+	return "", fmt.Errorf("%w: a built book needs -unit", errUsage)
+}
+
+// text prints a primer's text, or one chapter of a built book, as the
+// markdown a revision is made from.
+func (c *client) text(args []string) (string, error) {
+	fs := flags("text", args)
+	unit := fs.String("unit", "", "the chapter, for a built book; a primer has one")
+	id, err := idOf(fs, args)
+	if err != nil {
+		return "", err
+	}
+	u, err := unitOf(id, *unit)
+	if err != nil {
+		return "", err
+	}
+	req, err := http.NewRequest("GET", c.url+"/subjects/"+id+"/units/"+u+"/text", nil)
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Authorization", "Bearer "+c.key)
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusOK {
+		return "", &apiError{status: resp.StatusCode, detail: strings.TrimSpace(string(body))}
+	}
+	return string(body), nil
 }
 
 // refetch reads a page from the web again, in its place on the shelf.

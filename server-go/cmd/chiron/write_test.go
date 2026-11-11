@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -58,6 +59,11 @@ func (f *writeFake) serve(w http.ResponseWriter, r *http.Request) {
 		enc.Encode(map[string]any{"document": map[string]any{"id": "doc-1", "version": 2}, "ink": map[string]int{"carried": 1}})
 	case key == "PUT /readings/read-1/file", key == "POST /readings/read-1/refetch":
 		enc.Encode(map[string]any{"reading": map[string]any{"id": "read-1", "version": 2}})
+	case key == "PUT /subjects/primer-1/units/p1/text", key == "PUT /subjects/ai/units/u3/text":
+		enc.Encode(map[string]any{"version": 2})
+	case key == "GET /subjects/ai/units/u3/text":
+		w.Header().Set("Content-Type", "text/markdown")
+		fmt.Fprint(w, "---\nassumes: []\n---\n\n## Hardware\n\nA chip is a lot of switches.\n")
 	case key == "GET /shelves":
 		enc.Encode(map[string]any{"shelves": f.shelves})
 	case key == "POST /shelves":
@@ -152,8 +158,25 @@ func TestAReplacementGoesToTheRowsOwnRoute(t *testing.T) {
 	if body, ok := f.raw["/readings/read-1/file"]; !ok || !strings.HasPrefix(string(body), "PK") {
 		t.Fatalf("the book went up: %v", f.seen)
 	}
-	if _, err := run(c, "replace", []string{"ai", pdf}, nil); err == nil {
-		t.Fatal("a built book is not replaced")
+	md := file(t, "revised.md", "## Hardware\n\nA chip is a great many switches.\n")
+	if _, err := run(c, "replace", []string{"ai", md}, nil); err == nil {
+		t.Fatal("a built book's chapter is named with -unit")
+	}
+	if _, err := run(c, "replace", []string{"ai", md, "-unit", "u3"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if body, ok := f.raw["/subjects/ai/units/u3/text"]; !ok || !strings.HasPrefix(string(body), "## Hardware") {
+		t.Fatalf("the chapter went up as markdown: %v", f.seen)
+	}
+	if _, err := run(c, "replace", []string{"primer-1", md}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := f.raw["/subjects/primer-1/units/p1/text"]; !ok {
+		t.Fatalf("a primer's one chapter needs no -unit: %v", f.seen)
+	}
+	out, err = run(c, "text", []string{"ai", "-unit", "u3"}, nil)
+	if err != nil || !strings.HasPrefix(out, "---\nassumes") || !strings.Contains(out, "## Hardware") {
+		t.Fatalf("text: %v %q", err, out)
 	}
 	if _, err := run(c, "refetch", []string{"read-1"}, nil); err != nil {
 		t.Fatal(err)

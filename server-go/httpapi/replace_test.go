@@ -396,3 +396,175 @@ func TestAPageFetchedAgainKeepsItsIdAndItsMarks(t *testing.T) {
 		t.Fatalf("a refetch of a book: %d %s", w.Code, w.Body)
 	}
 }
+
+// A primer's text, and one chapter of a built book, are replaced by a
+// revised markdown: the old text is kept as a version, the chapter built
+// from it is dropped, and the unit's marks say which text they were
+// anchored to.
+
+func copyTree(t *testing.T, src, dst string) {
+	t.Helper()
+	err := filepath.WalkDir(src, func(p string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, _ := filepath.Rel(src, p)
+		to := filepath.Join(dst, rel)
+		if d.IsDir() {
+			return os.MkdirAll(to, 0o755)
+		}
+		data, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(to, data, 0o644)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestAPrimersTextIsReplacedByARevision(t *testing.T) {
+	s := newServer(t, "")
+	s.chain = &cannedChain{payload: primerPayload()}
+	rep := capture(t, s, `{"text":"User-agent: *\nContent-Signal: search=yes, ai-input=no","source_url":"https://lexweekly.example/robots.txt","source_app":"Safari","prompt":"what is Content-Signal?"}`)
+	s.renders.Wait()
+	id := rep.Subject
+	do(t, s, "PUT", "/annotations/"+id+"/p1", `{"marks":[{"id":"m1","kind":"question","start":5,"end":12,"text":"robots","question":"Which?"}],"ink_b64":"AAA=","base_version":0}`, "")
+
+	w := do(t, s, "GET", "/subjects/"+id+"/units/p1/text", "", "")
+	if w.Code != http.StatusOK || !strings.Contains(w.Header().Get("Content-Type"), "markdown") || !strings.Contains(w.Body.String(), "## ") {
+		t.Fatalf("the text, to edit: %d %s %s", w.Code, w.Header().Get("Content-Type"), w.Body)
+	}
+	old := w.Body.String()
+
+	w = putFile(t, s, "/subjects/"+id+"/units/p1/text", []byte("## Robots, revised\n\nThe robots file says what a crawler may read, and now what a model may learn from.\n"))
+	if w.Code != http.StatusOK {
+		t.Fatalf("replace: %d %s", w.Code, w.Body)
+	}
+	var out struct {
+		Version  int       `json:"version"`
+		Versions []Version `json:"versions"`
+	}
+	json.Unmarshal(w.Body.Bytes(), &out)
+	if out.Version != 2 || len(out.Versions) != 1 || out.Versions[0].N != 1 || out.Versions[0].Unit != "p1" || out.Versions[0].Size != int64(len(old)) {
+		t.Fatalf("versions: %+v", out)
+	}
+	w = do(t, s, "GET", "/subjects/"+id+"/units/p1/text", "", "")
+	if !strings.Contains(w.Body.String(), "what a model may learn from") {
+		t.Fatalf("the text is the revision: %s", w.Body)
+	}
+	// Read verbatim: the revision is what the reader sees.
+	w = do(t, s, "POST", "/exchange", `{"subject":"`+id+`","phase":"start"}`, "")
+	if !strings.Contains(w.Body.String(), "what a model may learn from") || strings.Contains(w.Body.String(), "Content-Signal is") {
+		t.Fatalf("the chapter is the revision: %s", clip(w.Body.String(), 300))
+	}
+	a, _ := unitAnnotations(t, s, id, "p1")
+	if ids := markIDs(t, a.Marks); len(ids) != 1 || a.TextVersion != 1 || a.InkB64 != "" {
+		t.Fatalf("the marks are stamped with the old text, the ink stays with it: %+v", a)
+	}
+	s.mu.Lock()
+	sub := s.subjects[id]
+	s.mu.Unlock()
+	version := filepath.Join(sub.StateDir, "versions", "p1", "1")
+	if kept, _ := os.ReadFile(filepath.Join(version, "canon.md")); string(kept) != old {
+		t.Fatalf("version 1 keeps the old text: %q", kept)
+	}
+	if kept, _ := os.ReadFile(filepath.Join(version, "annotations.json")); !strings.Contains(string(kept), "AAA=") {
+		t.Fatalf("version 1 keeps the ink: %s", kept)
+	}
+	rows := shelf(t, s)
+	if rows[id].Version != 2 {
+		t.Fatalf("row: %+v", rows[id])
+	}
+	if w := putFile(t, s, "/subjects/"+id+"/units/p1/text", []byte("  \n")); w.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("an empty revision: %d", w.Code)
+	}
+	if w := putFile(t, s, "/subjects/"+id+"/units/p9/text", []byte("x")); w.Code != http.StatusNotFound {
+		t.Fatalf("no such chapter: %d", w.Code)
+	}
+}
+
+func TestAChapterOfABuiltBookIsReplacedByARevision(t *testing.T) {
+	dir := t.TempDir()
+	copyTree(t, filepath.Join("..", "..", "corpus"), dir)
+	root, _ := filepath.Abs(filepath.Join("..", "..", "server"))
+	cfg := &Config{
+		Subjects:   []SubjectSpec{{ID: "ai", Title: "How AI Works", CorpusDir: dir, StateDir: t.TempDir()}},
+		PrimersDir: t.TempDir(),
+		Session:    SessionConfig{MasteryGate: 0.8, ExtensionTrigger: 0.9, CheckItems: 9, CallbackFraction: 0.4, ChunkMinutes: 22, BreakMinutes: 5, LongBreakEveryChunks: 4},
+	}
+	s, err := New(cfg, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(s.renders.Wait)
+	s.mu.Lock()
+	sub := s.subjects["ai"]
+	s.mu.Unlock()
+	// A chapter built from the old text, and marks on it.
+	os.MkdirAll(filepath.Dir(chapterPath(sub, "u1")), 0o755)
+	os.WriteFile(chapterPath(sub, "u1"), []byte(`{"unit":"u1"}`), 0o644)
+	do(t, s, "PUT", "/annotations/ai/u1", `{"marks":[{"id":"m1","kind":"highlight","start":0,"end":5,"text":"model"}],"base_version":0}`, "")
+
+	w := do(t, s, "GET", "/subjects/ai/units/u1/text", "", "")
+	old := w.Body.String()
+	if w.Code != http.StatusOK || old == "" {
+		t.Fatalf("the chapter's text: %d", w.Code)
+	}
+	// A revision the corpus cannot read (a sentence dropped into the
+	// front matter) is refused, and the text is as it was.
+	broken := strings.Replace(old, "\n", "\nA sentence where the front matter is.\n", 1)
+	if w := putFile(t, s, "/subjects/ai/units/u1/text", []byte(broken)); w.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("a revision that does not read: %d %s", w.Code, w.Body)
+	}
+	if w := do(t, s, "GET", "/subjects/ai/units/u1/text", "", ""); w.Body.String() != old {
+		t.Fatal("a refused revision leaves the text as it was")
+	}
+	if rows := shelf(t, s); rows["ai"].Version != 1 || len(rows["ai"].Versions) != 0 {
+		t.Fatalf("and no version is kept: %+v", rows["ai"])
+	}
+	// The revision proper goes after the front matter.
+	cut := strings.Index(old[3:], "\n---\n") + 3 + len("\n---\n")
+	revised := old[:cut] + "\nA sentence the reader added, revising the chapter.\n" + old[cut:]
+	w = putFile(t, s, "/subjects/ai/units/u1/text", []byte(revised))
+	if w.Code != http.StatusOK {
+		t.Fatalf("replace: %d %s", w.Code, w.Body)
+	}
+	if _, err := os.Stat(chapterPath(sub, "u1")); err == nil {
+		t.Fatal("the chapter built from the old text is dropped, to be authored again from the revision")
+	}
+	w = do(t, s, "GET", "/subjects/ai/units/u1/text", "", "")
+	if !strings.Contains(w.Body.String(), "A sentence the reader added") {
+		t.Fatalf("the text is the revision: %s", clip(w.Body.String(), 200))
+	}
+	a, _ := unitAnnotations(t, s, "ai", "u1")
+	if a.TextVersion != 1 {
+		t.Fatalf("the marks are stamped with the old text: %+v", a)
+	}
+	if kept, _ := os.ReadFile(filepath.Join(sub.StateDir, "versions", "u1", "1", "canon.md")); string(kept) != old {
+		t.Fatal("version 1 keeps the old text")
+	}
+	rows := shelf(t, s)
+	if rows["ai"].Version != 2 || len(rows["ai"].Versions) != 1 || rows["ai"].Versions[0].Unit != "u1" {
+		t.Fatalf("row: %+v", rows["ai"])
+	}
+	// Other chapters are as they were, and the corpus still reads.
+	if w := do(t, s, "GET", "/subjects/ai/units/u2/text", "", ""); w.Code != http.StatusOK {
+		t.Fatalf("u2: %d", w.Code)
+	}
+
+	// A book imported as a file is replaced whole, not by the chapter.
+	s.cfg.ReadingsDir = t.TempDir()
+	book := importEPUB(t, s, epubBytes(t))
+	if w := putFile(t, s, "/subjects/"+book.ID+"/units/u1/text", []byte("# x\n\ntext")); w.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("a reading's chapter: %d %s", w.Code, w.Body)
+	}
+}
+
+func clip(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	return s[:n] + "..."
+}

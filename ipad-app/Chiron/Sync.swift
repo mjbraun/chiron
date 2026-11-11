@@ -40,6 +40,12 @@ protocol ChironService: AnyObject {
     func replaceReading(id: String, data: Data) async throws -> ReplacedReading
     /// A page read from the web, fetched again.
     func refetchPage(id: String) async throws -> ReplacedReading
+    /// A chapter's text as markdown: a primer's, or one chapter of a
+    /// built book.
+    func unitText(subject: String, unit: String) async throws -> String
+    /// A revised markdown in a chapter's place; the old text is kept as a
+    /// version.
+    func replaceUnitText(subject: String, unit: String, markdown: String) async throws -> TextReplaced
     func importBook(title: String, data: Data) async throws -> ImportedBook
     /// A page on the web, read as its article and kept as a reading.
     func readPage(url: String) async throws -> ImportedBook
@@ -350,6 +356,21 @@ final class Sync: ObservableObject, ChironService {
     func refetchPage(id: String) async throws -> ReplacedReading {
         var req = try request("/readings/\(id)/refetch", timeout: 120)
         req.httpMethod = "POST"
+        return try await perform(req)
+    }
+
+    func unitText(subject: String, unit: String) async throws -> String {
+        let req = try request("/subjects/\(subject)/units/\(unit)/text", timeout: 60)
+        let (data, resp) = try await URLSession.shared.data(for: req)
+        guard (resp as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    func replaceUnitText(subject: String, unit: String, markdown: String) async throws -> TextReplaced {
+        var req = try request("/subjects/\(subject)/units/\(unit)/text", timeout: 120)
+        req.httpMethod = "PUT"
+        req.setValue("text/markdown", forHTTPHeaderField: "Content-Type")
+        req.httpBody = Data(markdown.utf8)
         return try await perform(req)
     }
 

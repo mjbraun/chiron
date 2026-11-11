@@ -76,11 +76,12 @@ You are on the machine that serves the book. Facts that matter:
   (`writing.StrikeWording`). Passes run as background jobs; drive mode
   stubs them with a filler finder. Design: `WRITING-PLAN.md`.
 - A revised copy of a PDF, an imported book or a page replaces the one on
-  the shelf under the same id (`httpapi/replace.go`); the old copy is a
-  version beside it, PDF ink follows the device's page map, and a book's
-  marks follow their chapters and find their words again on the device
-  (`reanchor` in book.js), or wait detached at the chapter's top. Design:
-  `IPAD-PLAN.md` section 15.
+  the shelf under the same id (`httpapi/replace.go`), and a primer's text
+  or one chapter of a built book is replaced by a revised Markdown
+  (`httpapi/unittext.go`); the old copy is a version beside it, PDF ink
+  follows the device's page map, and marks follow their chapters and find
+  their words again on the device (`reanchor` in book.js), or wait
+  detached at the chapter's top. Design: `IPAD-PLAN.md` section 15.
 - Plans and status: `IPAD-PLAN.md`, `SPRITE-DEV-PLAN.md`. Open material
   the book builder may adapt, with licences and fetch recipes, and the
   design for building from it: `OPEN-SOURCES.md`.

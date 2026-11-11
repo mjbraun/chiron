@@ -26,15 +26,17 @@ type captureReply struct {
 }
 
 type shelfRow struct {
-	ID         string `json:"id"`
-	Title      string `json:"title"`
-	Kind       string `json:"kind"`
-	Status     string `json:"status"`
-	Error      string `json:"error"`
-	Scale      string `json:"scale"`
-	Book       string `json:"book"`
-	UnitsTotal int    `json:"units_total"`
-	CapturedAt string `json:"captured_at"`
+	Version    int       `json:"version"`
+	Versions   []Version `json:"versions"`
+	ID         string    `json:"id"`
+	Title      string    `json:"title"`
+	Kind       string    `json:"kind"`
+	Status     string    `json:"status"`
+	Error      string    `json:"error"`
+	Scale      string    `json:"scale"`
+	Book       string    `json:"book"`
+	UnitsTotal int       `json:"units_total"`
+	CapturedAt string    `json:"captured_at"`
 	Source     *struct {
 		Text string `json:"text"`
 		URL  string `json:"url"`

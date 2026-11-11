@@ -110,6 +110,38 @@ final class ReplaceTests: XCTestCase {
         XCTAssertEqual(fake.documentsDeleted, ["doc-1"])
     }
 
+    func testAPrimersRevisedTextGoesUpAsMarkdown() async throws {
+        let fake = FakeService()
+        fake.onSubjects = { SubjectsResponse(subjects: [SubjectInfo(id: "primer-1", title: "Robots", kind: "primer", status: "ready", version: 1)], active: nil, shelves: []) }
+        let library = library(fake)
+        await library.refresh()
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).md")
+        try Data("## Robots, revised\n\nWhat a crawler may read.\n".utf8).write(to: file)
+        let line = await library.replace("primer-1", with: file)
+        XCTAssertEqual(fake.replacedTexts.count, 1)
+        XCTAssertEqual(fake.replacedTexts[0].0, "primer-1")
+        XCTAssertEqual(fake.replacedTexts[0].1, "p1", "a primer is its one chapter")
+        XCTAssertTrue(fake.replacedTexts[0].2.hasPrefix("## Robots, revised"))
+        XCTAssertEqual(line, Library.textLine(authored: false))
+    }
+
+    func testAChapterOfABuiltBookIsRevisedFromItsText() async throws {
+        let fake = FakeService()
+        fake.onSubjects = { SubjectsResponse(subjects: [SubjectInfo(id: "ai", title: "How AI Works", kind: "book", version: 1)], active: nil, shelves: []) }
+        fake.onUnitText = { subject, unit in "## \(subject) \(unit)\n\nThe chapter's text.\n" }
+        let library = library(fake)
+        await library.refresh()
+        let text = await library.chapterText("ai", unit: "u3")
+        XCTAssertEqual(text, "## ai u3\n\nThe chapter's text.\n", "the text, to edit")
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).md")
+        try Data("## u3\n\nThe chapter's text, revised.\n".utf8).write(to: file)
+        let line = await library.replaceChapter("ai", unit: "u3", with: file)
+        XCTAssertEqual(fake.replacedTexts.map { $0.1 }, ["u3"])
+        XCTAssertEqual(line, Library.textLine(authored: true))
+        XCTAssertFalse(SubjectInfo(id: "ai", title: "t", kind: "book").replaceable, "a built book is revised from a chapter, not the shelf")
+        XCTAssertTrue(SubjectInfo(id: "primer-1", title: "t", kind: "primer").replaceable)
+    }
+
     func testTheLinesSaidAfterAReplacement() {
         XCTAssertEqual(Library.inkLine(.init(carried: 0, detached: 0)), "The revised copy is in place.")
         XCTAssertEqual(Library.inkLine(.init(carried: 3, detached: 1)),

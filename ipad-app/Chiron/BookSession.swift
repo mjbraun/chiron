@@ -176,6 +176,16 @@ final class BookSession: ObservableObject {
     /// revised copy has replaced it since: they find their words again
     /// once the page is up.
     private var marksAnchoredTo: Int?
+    /// The chapter's text on its way out to a file, a revised copy on its
+    /// way in, and what came of it: the reader's Chapter menu.
+    @Published var chapterExport: String?
+    @Published var chapterReplacing = false
+    @Published var chapterOutcome: String?
+    /// A built book's chapter is authored from its text; a reading's and a
+    /// primer's text is the chapter. Only a text that is a file of its own
+    /// can be exported and revised: not an imported book's, which is
+    /// replaced whole from the shelf.
+    var chapterIsText: Bool { kind != "reading" && kind != "feed" }
     /// A primer and an imported book are read as they are: their chapters
     /// are whole and there is nothing to answer at the end of one.
     var readsAsIs: Bool { kind == "primer" || kind == "reading" || kind == "feed" }

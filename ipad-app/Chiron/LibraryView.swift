@@ -327,7 +327,7 @@ struct LibraryRow: View {
             Button("Keep it", role: .cancel) {}
         }
         // A revised copy of a PDF or an imported book, put in its place.
-        .fileImporter(isPresented: $replacing, allowedContentTypes: subject.isPDF ? [.pdf] : [.epub]) { result in
+        .fileImporter(isPresented: $replacing, allowedContentTypes: subject.isPDF ? [.pdf] : subject.isPrimer ? [MarkdownFile.type, .plainText] : [.epub]) { result in
             if case .success(let url) = result {
                 Task { outcome = await library.replace(subject.id, with: url) }
             }

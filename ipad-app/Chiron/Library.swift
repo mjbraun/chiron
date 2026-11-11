@@ -1012,6 +1012,15 @@ final class Library: ObservableObject {
         if session?.subjectID == id || document?.id == id { closeBook() }
         sessions[id] = nil
         do {
+            if info.isPrimer {
+                guard let text = String(data: data, encoding: .utf8), !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                    shelfError = "\(url.lastPathComponent) is not a text file."
+                    return nil
+                }
+                _ = try await service.replaceUnitText(subject: id, unit: SubjectInfo.primerUnit, markdown: text)
+                shelfError = nil
+                return Self.textLine(authored: false)
+            }
             if info.isPDF {
                 guard data.starts(with: Array("%PDF".utf8)), let revised = PDFDocument(data: data) else {
                     shelfError = "\(url.lastPathComponent) is not a PDF."
@@ -1041,6 +1050,50 @@ final class Library: ObservableObject {
             shelfError = "The revised copy could not be put in place: \(error.localizedDescription)"
             return nil
         }
+    }
+
+    /// One chapter of a built book, or a primer's text, as the markdown a
+    /// revision is made from.
+    func chapterText(_ id: String, unit: String) async -> String? {
+        do {
+            return try await service.unitText(subject: id, unit: unit)
+        } catch {
+            shelfError = "The chapter's text could not be fetched: \(error.localizedDescription)"
+            return nil
+        }
+    }
+
+    /// A revised markdown in a chapter's place. A primer is read as it is,
+    /// so the revision is what the reader sees; a built book's chapter is
+    /// written again from it the next time it opens.
+    func replaceChapter(_ id: String, unit: String, with url: URL) async -> String? {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        guard let data = try? Data(contentsOf: url), let text = String(data: data, encoding: .utf8),
+              !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            shelfError = "\(url.lastPathComponent) is not a text file."
+            return nil
+        }
+        let authored = subjects.first(where: { $0.id == id })?.isPrimer != true
+        if session?.subjectID == id { closeBook() }
+        sessions[id] = nil
+        do {
+            _ = try await service.replaceUnitText(subject: id, unit: unit, markdown: text)
+            shelfError = nil
+        } catch {
+            shelfError = "The revised copy could not be put in place: \(error.localizedDescription)"
+            return nil
+        }
+        await refresh()
+        await open(id)
+        return Self.textLine(authored: authored)
+    }
+
+    static func textLine(authored: Bool) -> String {
+        if authored {
+            return "The revised text is in place. The chapter is written again from it when it next opens; marks whose words survive find them, and the rest wait at the top of the chapter."
+        }
+        return "The revised text is in place. Your marks find their words as it opens; a mark whose passage is gone waits at the top."
     }
 
     /// A page read from the web, fetched again in its place.

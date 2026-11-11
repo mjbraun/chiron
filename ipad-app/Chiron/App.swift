@@ -238,6 +238,7 @@ struct BookView: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .modifier(ChapterFiles(session: session))
             .navigationTitle(session.title)
             .toolbarTitleDisplayMode(.inline)
             .toolbar {
@@ -268,6 +269,9 @@ struct BookView: View {
                         .accessibilityLabel("About this chapter")
                         .accessibilityHint("The model that wrote it, when, and the prompt")
                         .barHelp("About this chapter: the model that wrote it, when, and the prompt (⇧⌘I)")
+                    }
+                    if session.chapterIsText, session.chapter != nil {
+                        ChapterMenu(session: session)
                     }
                     RequestButton()
                     ShellButton()

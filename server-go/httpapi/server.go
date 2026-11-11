@@ -462,6 +462,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /documents/{doc}/file", s.handleDocumentFile)
 	mux.HandleFunc("PUT /documents/{doc}/position", s.handleDocumentPosition)
 	mux.HandleFunc("PUT /documents/{doc}/file", s.handleDocumentReplace)
+	mux.HandleFunc("GET /subjects/{subject}/units/{unit}/text", s.handleUnitTextGet)
+	mux.HandleFunc("PUT /subjects/{subject}/units/{unit}/text", s.handleUnitTextPut)
 	mux.HandleFunc("DELETE /documents/{doc}", s.handleDocumentDelete)
 	mux.HandleFunc("GET /documents/{doc}/ink", s.handleDocumentInkAll)
 	mux.HandleFunc("PUT /documents/{doc}/ink/{page}", s.handleDocumentInkPut)
@@ -644,6 +646,9 @@ func (s *Server) handleSubjects(w http.ResponseWriter, _ *http.Request) {
 			if m, err := readReadingMeta(s.readingsRoot(), sub.ID); err == nil {
 				r.Version, r.Versions, r.URL = m.Version, m.Versions, m.URL
 			}
+		} else {
+			tv := readTextVersions(sub)
+			r.Version, r.Versions = tv.Version, tv.Versions
 		}
 		if sub.Kind == KindFeed {
 			r.Unread = s.unreadFor(s.readingsRoot(), sub.ID)

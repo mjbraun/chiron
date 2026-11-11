@@ -326,9 +326,12 @@ struct SubjectInfo: Codable, Identifiable {
     /// A reading that came from a web address is fetched again rather
     /// than replaced by a file.
     var isPage: Bool { isReading && !(url ?? "").isEmpty }
-    /// What a revised copy can be put in place of: a PDF, or a book
-    /// imported as a file.
-    var replaceable: Bool { isPDF || (isReading && !isPage) }
+    /// What a revised copy can be put in place of from the shelf: a PDF,
+    /// a book imported as a file, or a primer's text. A built book is
+    /// revised a chapter at a time, from the chapter.
+    var replaceable: Bool { isPDF || isPrimer || (isReading && !isPage) }
+    /// A primer is one chapter, and this is it.
+    static let primerUnit = "p1"
 
     /// The recency stamp as a moment; nil when the server sent none.
     var updated: Date? {
@@ -991,6 +994,13 @@ struct ReplacedDocument: Codable, Equatable {
         let carried: Int
         let detached: Int
     }
+}
+
+/// What came of putting a revised markdown in a chapter's place.
+struct TextReplaced: Codable, Equatable {
+    let unit: String
+    let version: Int
+    let versions: [TextVersion]?
 }
 
 /// What came of putting a revised book or page in place: the reading as

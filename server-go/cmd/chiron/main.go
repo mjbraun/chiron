@@ -125,6 +125,8 @@ func run(c *client, cmd string, args []string, stdin io.Reader) (string, error) 
 		return c.replace(args)
 	case "refetch":
 		return c.refetch(args)
+	case "text":
+		return c.text(args)
 	default:
 		return "", fmt.Errorf("%w: unknown command %q", errUsage, cmd)
 	}

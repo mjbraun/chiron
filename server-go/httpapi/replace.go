@@ -36,6 +36,9 @@ type Version struct {
 	Size     int64  `json:"size"`
 	Pages    int    `json:"pages,omitempty"`
 	Chapters int    `json:"chapters,omitempty"`
+	// Unit names the chapter, for a version of one chapter of a book or
+	// a primer's text.
+	Unit string `json:"unit,omitempty"`
 }
 
 // currentSince is when the current copy became the current one.

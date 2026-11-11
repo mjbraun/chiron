@@ -127,6 +127,9 @@ enum AppCommands {
             }
         case "replace":
             guard let id = args["subject"] as? String, let path = args["path"] as? String else { throw Failure.badArguments("replace needs subject and path") }
+            if let unit = args["unit"] as? String {
+                return ["outcome": await library.replaceChapter(id, unit: unit, with: URL(fileURLWithPath: path)) ?? ""]
+            }
             return ["outcome": await library.replace(id, with: URL(fileURLWithPath: path)) ?? ""]
         case "refetch":
             guard let id = args["subject"] as? String else { throw Failure.badArguments("refetch needs subject") }
