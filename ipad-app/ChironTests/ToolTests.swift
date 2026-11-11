@@ -1,5 +1,6 @@
 import XCTest
 import UIKit
+import WebKit
 @testable import Chiron
 
 /// The tools as the Pencil's gestures drive them.
@@ -78,6 +79,27 @@ final class ToolTests: XCTestCase {
         XCTAssertFalse(ReaderView.Coordinator.takesSelection(.eraser, selection: "the implicit flow"))
         XCTAssertFalse(ReaderView.Coordinator.takesSelection(.none, selection: "the implicit flow"))
         XCTAssertFalse(ReaderView.Coordinator.takesSelection(.ask, selection: " \n"), "a blank selection is nothing to ask about")
+    }
+
+    /// A selecting tool's drag is the selection, so the page's own pan gets
+    /// no touch; a trackpad or a mouse wheel is no touch, and still scrolls
+    /// the page. (Switching the page's scrolling off instead left a Mac
+    /// with the question card open unable to scroll at all.)
+    func testASelectingToolTakesThePagesTouchesNotItsScrolling() {
+        let s = session()
+        let c = ReaderView.Coordinator(session: s)
+        let web = WKWebView(frame: CGRect(x: 0, y: 0, width: 400, height: 600))
+        c.attach(to: web)
+        let touches = web.scrollView.panGestureRecognizer.allowedTouchTypes
+        XCTAssertFalse(touches.isEmpty, "a page with no tool up scrolls under a finger")
+        c.apply(tool: .ask, color: .black)
+        XCTAssertEqual(web.scrollView.panGestureRecognizer.allowedTouchTypes, [], "a finger's drag is the selection, not a scroll")
+        c.apply(tool: .pen, color: .black)
+        XCTAssertEqual(web.scrollView.panGestureRecognizer.allowedTouchTypes, touches, "the pen gives the page its finger back")
+        c.apply(tool: .highlighter, color: .black)
+        XCTAssertEqual(web.scrollView.panGestureRecognizer.allowedTouchTypes, [])
+        c.apply(tool: .none, color: .black)
+        XCTAssertEqual(web.scrollView.panGestureRecognizer.allowedTouchTypes, touches, "no tool up: the page is the reader's to scroll")
     }
 
     /// Ink needs a Pencil: a phone's palette has no pen and no eraser; the

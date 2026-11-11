@@ -20,6 +20,15 @@ symptom, the cause, what to do. Add to it in the same commit as the fix.
   radio that idled between probes time to wake. `ConnectedBadgeTests`
   stands a `URLProtocol` server up behind the shared session for this;
   the pattern serves any test of the transport.
+- **A selecting tool must not switch the page's scrolling off (2026-11-11).**
+  `scrollView.isScrollEnabled = false` on the reader's web view, there so
+  a finger's drag selects instead of scrolling, also stopped a trackpad
+  and a wheel: on the Mac the page would not scroll with the ask tool up.
+  Take the touches away from the page's pan instead
+  (`panGestureRecognizer.allowedTouchTypes = []`) and give them back with
+  the tool; a trackpad's scroll is no touch. WebKit's scroll view then
+  reports `isScrollEnabled` false while the touches are gone, so a test
+  checks the touch types, not that flag.
 - **A book past its pretest on the iPad opened on the pretest on the
   phone, again (2026-10-22).** The sprite's record of the Agent Auth book
   stopped at u4 "started": no `pretest` event, no `annotations/u4.json`,

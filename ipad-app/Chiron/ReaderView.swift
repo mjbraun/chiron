@@ -199,6 +199,9 @@ struct ReaderView: UIViewRepresentable {
         private let canvas = PageInkCanvas()
         private let selector = UIPanGestureRecognizer()
         private var selectionStart: CGPoint = .zero
+        /// The touches the page's own pan scrolls for when no tool has
+        /// taken them.
+        private var pageTouches: [NSNumber] = []
         private var scrollObservations: [NSKeyValueObservation] = []
 
         init(session: BookSession) {
@@ -272,9 +275,12 @@ struct ReaderView: UIViewRepresentable {
             // Text selection is a pan on the web view itself rather than a
             // layer over it, so a tap still reaches the page: tapping a
             // mark's badge is how a question reopens. While a selecting
-            // tool is up the page does not scroll; the drag is the selection.
+            // tool is up a drag is the selection, not a scroll; a trackpad
+            // or a wheel is no drag, and still scrolls the page.
             selector.maximumNumberOfTouches = 1
+            selector.allowedScrollTypesMask = []
             selector.cancelsTouchesInView = false
+            pageTouches = web.scrollView.panGestureRecognizer.allowedTouchTypes
             selector.isEnabled = false
             selector.addTarget(self, action: #selector(selectPan(_:)))
             web.addGestureRecognizer(selector)
@@ -309,23 +315,23 @@ struct ReaderView: UIViewRepresentable {
                 canvas.isUserInteractionEnabled = true
                 canvas.isScrollEnabled = true
                 selector.isEnabled = false
-                web?.scrollView.isScrollEnabled = true
+                web?.scrollView.panGestureRecognizer.allowedTouchTypes = pageTouches
             case .eraser:
                 canvas.tool = PKEraserTool(.vector)
                 canvas.isUserInteractionEnabled = true
                 canvas.isScrollEnabled = true
                 selector.isEnabled = false
-                web?.scrollView.isScrollEnabled = true
+                web?.scrollView.panGestureRecognizer.allowedTouchTypes = pageTouches
             case .highlighter, .ask, .note, .capture:
                 canvas.isUserInteractionEnabled = false
                 canvas.isScrollEnabled = false
                 selector.isEnabled = true
-                web?.scrollView.isScrollEnabled = false
+                web?.scrollView.panGestureRecognizer.allowedTouchTypes = []
             case .none:
                 canvas.isUserInteractionEnabled = false
                 canvas.isScrollEnabled = false
                 selector.isEnabled = false
-                web?.scrollView.isScrollEnabled = true
+                web?.scrollView.panGestureRecognizer.allowedTouchTypes = pageTouches
             }
             // Asked before the page is told the tool's drag is the
             // selection, since that turns the page's own selection off.
