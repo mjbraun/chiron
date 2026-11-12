@@ -90,8 +90,11 @@ You write the material and the brief; Chiron writes the primer.
 5. **Check it**: `chiron read <subject>` prints the text. Read it once
    for the things a first-principles primer must not do: skip a step,
    lean on an unexpanded acronym, assume the reader knows the field.
-   If it falls short, the primer cannot be rewritten in place; say so,
-   and offer to capture again with a sharper brief.
+   If it falls short, revise it in place: `chiron text <subject>` prints
+   its Markdown, and `chiron replace <subject> revised.md` puts the
+   revision under the same id, keeping the marks Matt made (each finds
+   its words again, or waits at the top). Never capture the same primer
+   again as a "rev 2"; that is a second copy on the shelf.
 6. Tell Matt the title and that it is on the shelf.
 
 The same recipe with `-scale book` makes a smart book; `wait` follows
