@@ -107,6 +107,12 @@ func captureContext(cap Capture) string {
 	if cap.URL != "" || cap.App != "" {
 		fmt.Fprintf(&b, "CAPTURED FROM: %s %s\n\n", cap.App, cap.URL)
 	}
-	fmt.Fprintf(&b, "CAPTURED MATERIAL:\n%s\n", clip(strings.TrimSpace(cap.Text), 60000))
+	text := strings.TrimSpace(cap.Text)
+	if text == "" {
+		// Asked for in conversation ("Teach me something else"), not
+		// captured from anywhere.
+		text = "(nothing was captured: the reader asked for this in conversation. Write from what you know, and say plainly where you are unsure.)"
+	}
+	fmt.Fprintf(&b, "CAPTURED MATERIAL:\n%s\n", clip(text, 60000))
 	return b.String()
 }

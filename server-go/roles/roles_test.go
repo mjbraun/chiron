@@ -354,3 +354,41 @@ func TestRolesNameUnitsByTitleNotID(t *testing.T) {
 		}
 	}
 }
+
+// The Teach-me conversation says what it settled on: a primer when that
+// is what the learner asked for, a book otherwise. A model that leaves
+// the scale out, or invents one, has settled on a book.
+type scaleChain struct{ scale, system string }
+
+func (c *scaleChain) Structured(role, system, user string, schema map[string]any, name string, out any) error {
+	c.system = system
+	e := out.(*Elicitation)
+	e.ReplyMD, e.Done, e.Brief, e.Title, e.Slug, e.Scale = "Writing it.", true, "the brief", "T", "t", c.scale
+	return nil
+}
+func (*scaleChain) Status() llm.Status { return llm.Status{} }
+
+func TestElicitTurnSaysWhetherAPrimerOrABookWasAskedFor(t *testing.T) {
+	for given, want := range map[string]string{"primer": ScalePrimer, "book": ScaleBook, "": ScaleBook, "essay": ScaleBook} {
+		c := &scaleChain{scale: given}
+		got := ElicitTurn(c, []Message{{Role: "learner", Text: "write me a primer on ISO 27001"}})
+		if got.Scale != want {
+			t.Errorf("scale %q -> %q, want %q", given, got.Scale, want)
+		}
+		if !strings.Contains(c.system, "primer") {
+			t.Fatal("the elicitor is never told a learner may ask for a primer")
+		}
+	}
+	if _, ok := elicitSchema["properties"].(map[string]any)["scale"]; !ok {
+		t.Error("the schema has no scale for the model to fill")
+	}
+}
+
+// A primer asked for in conversation has no captured material; the
+// writer is told so rather than shown an empty heading.
+func TestCaptureContextSaysWhenNothingWasCaptured(t *testing.T) {
+	got := captureContext(Capture{Prompt: "a primer on ISO 27001", Brief: "short"})
+	if !strings.Contains(got, "nothing was captured") {
+		t.Errorf("context = %q", got)
+	}
+}

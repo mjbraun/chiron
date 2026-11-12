@@ -20,6 +20,10 @@ type Elicitation struct {
 	Brief   string `json:"brief"`
 	Slug    string `json:"slug"`
 	Title   string `json:"title"`
+	// Scale is what the Teach-me conversation settled on: ScalePrimer
+	// when the learner asked for a primer, ScaleBook otherwise. Empty
+	// from the capture planner, whose scale the reader chose up front.
+	Scale string `json:"scale,omitempty"`
 }
 
 var elicitSchema = map[string]any{
@@ -33,6 +37,8 @@ var elicitSchema = map[string]any{
 			"description": "the full curriculum brief, written in the learner's voice; empty until done"},
 		"slug":  map[string]any{"type": "string", "description": "short kebab-case id for the subject; empty until done"},
 		"title": map[string]any{"type": "string", "description": "display title for the subject; empty until done"},
+		"scale": map[string]any{"type": "string", "enum": []string{ScalePrimer, ScaleBook},
+			"description": "what the learner asked for: primer for a short document, book for a course of chapters with checks; book unless they asked for something short"},
 	},
 	"required": []string{"reply_md", "done", "brief", "slug", "title"},
 }
@@ -50,7 +56,9 @@ Do not ask what you can reasonably infer, and do not ask two things at once. Fou
 
 Every reply must do one of exactly two things. Either ` + "`done`" + ` is false and reply_md ENDS IN A QUESTION - never a summary of what you are about to build, because the learner has nothing to answer and the conversation stalls - or ` + "`done`" + ` is true and you have written the brief. There is no third kind of turn.
 
-When you have enough, set done and write the brief as a single paragraph in the learner's own voice: what they want, what they already know, how long they have, and how deep the math goes. Everything the planner sees comes from that paragraph, so anything you learned and left out is lost. Your reply_md that turn should state the shape of the book you are about to build and name the defaults you assumed, so a wrong assumption is caught before generation.`
+When you have enough, set done and write the brief as a single paragraph in the learner's own voice: what they want, what they already know, how long they have, and how deep the math goes. Everything the planner sees comes from that paragraph, so anything you learned and left out is lost. Your reply_md that turn should state the shape of the book you are about to build and name the defaults you assumed, so a wrong assumption is caught before generation.
+
+Not every learner wants a book. One who asks for a primer, an overview, a summary, a briefing, the short version, or otherwise says they do not want much detail wants a primer: one short document of 400 to 1200 words, with no chapters and no checks. Set scale to "primer" for them and to "book" for everyone else. For a primer ask at most two questions - what they want it for and what they already know - and never about time or math; the brief then says what the primer should cover, what it can skip and how deep to go, and reply_md says in a sentence what the primer will cover. Do not talk a learner who asked for a primer into a book.`
 
 // ElicitTurn runs one turn of the Teach-me conversation. The whole transcript
 // is passed in each time, so the server holds no conversation state.
@@ -79,6 +87,9 @@ func ElicitTurn(chain llm.Chain, messages []Message) Elicitation {
 	if !out.Done && !strings.Contains(out.ReplyMD, "?") {
 		out.ReplyMD = strings.TrimRight(out.ReplyMD, " \n") +
 			"\n\nHave I got that right, or is there something important I have wrong?"
+	}
+	if out.Scale != ScalePrimer {
+		out.Scale = ScaleBook
 	}
 	return out
 }

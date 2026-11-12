@@ -1,7 +1,9 @@
 import SwiftUI
 
 /// "Teach me something else": the learner says what they want, the tutor asks
-/// until it can write a brief, and the server generates a whole subject from it.
+/// until it can write a brief, and the server generates a whole subject from it,
+/// or a primer when a primer is what was asked for: the tutor's last turn says
+/// which, and the reader can change it before anything is written.
 ///
 /// The transcript lives here, not on the server - each turn posts the whole
 /// conversation, so a dropped connection costs a retry rather than the thread.
@@ -37,11 +39,21 @@ final class TeachModel: ObservableObject {
         let brief: String
         let slug: String
         let title: String
+        /// "primer" or "book": what the learner asked for, as the tutor
+        /// read it. Absent from a server that only ever built books.
+        let scale: String?
 
         enum CodingKeys: String, CodingKey {
             case replyMd = "reply_md"
-            case done, brief, slug, title
+            case done, brief, slug, title, scale
         }
+
+        var asked: CaptureScale { scale == CaptureScale.primer.rawValue ? .primer : .book }
+    }
+
+    /// POST /teach/create at the primer scale: the shelf row being written.
+    struct PrimerStarted: Decodable {
+        let subject: String
     }
 
     struct Job: Decodable {
@@ -78,10 +90,40 @@ final class TeachModel: ObservableObject {
     @Published var brief = ""
     @Published var slug = ""
     @Published var title = ""
+    /// A primer or a book; never one of the capture card's smaller scales.
+    @Published var scale: CaptureScale = .book
+    /// The primer being written, once the server has taken it: the screen
+    /// gives way to the shelf, where its row fills in.
+    @Published var primerStarted: String?
     @Published var job: Job?
     @Published var error: String?
 
     var readyToBuild: Bool { !brief.isEmpty && job == nil }
+
+    var buildLabel: String { scale == .primer ? "Write this primer" : "Build this book" }
+    var otherScale: CaptureScale { scale == .primer ? .book : .primer }
+    var otherScaleLabel: String { scale == .primer ? "Make it a smart book instead" : "Make it a primer instead" }
+    var scaleLine: String {
+        scale == .primer
+            ? "A primer: one short document, no chapters and no checks."
+            : "A smart book: chapters with checks. Writing it takes a while."
+    }
+
+    /// The tutor's finishing turn: the brief, and what it is a brief for.
+    func settle(_ turn: TurnResponse) {
+        brief = turn.brief
+        slug = turn.slug
+        title = turn.title
+        scale = turn.asked
+    }
+
+    /// The body of POST /teach/create. The learner's opening line rides
+    /// along as the question a primer answers.
+    func createBody() throws -> Data {
+        var body = ["slug": slug, "title": title, "brief": brief, "scale": scale.rawValue]
+        if let asked = messages.first(where: { $0.role == "learner" })?.text { body["prompt"] = asked }
+        return try JSONEncoder().encode(body)
+    }
 
     private let sync: Sync
 
@@ -111,11 +153,7 @@ final class TeachModel: ObservableObject {
             // Elicitation is a model call behind a subprocess; allow for it.
             let turn: TurnResponse = try await post("/teach/turn", body, timeout: 300)
             messages.append(Message(role: "tutor", text: turn.replyMd))
-            if turn.done {
-                brief = turn.brief
-                slug = turn.slug
-                title = turn.title
-            }
+            if turn.done { settle(turn) }
         } catch {
             // The learner's turn stays in the transcript so a retry does not
             // make them type it again.
@@ -125,7 +163,12 @@ final class TeachModel: ObservableObject {
 
     func build() async {
         do {
-            let body = try JSONEncoder().encode(["slug": slug, "title": title, "brief": brief])
+            let body = try createBody()
+            if scale == .primer {
+                let started: PrimerStarted = try await post("/teach/create", body, timeout: 30)
+                primerStarted = started.subject
+                return
+            }
             job = try await post("/teach/create", body, timeout: 30)
             await poll()
         } catch {
@@ -204,6 +247,13 @@ struct TeachView: View {
             }
         }
         .task { await teach.adoptRunningJob() }
+        .onChange(of: teach.primerStarted) { _ in
+            // A primer is written in a minute or two, as one from the
+            // capture card is: back to the shelf, where its row fills in.
+            guard teach.primerStarted != nil else { return }
+            library.teaching = false
+            Task { await library.refresh() }
+        }
     }
 
     private var transcript: some View {
@@ -211,7 +261,7 @@ struct TeachView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     if teach.messages.isEmpty {
-                        Text("Say what you want to learn. A few questions later you will have a book.")
+                        Text("Say what you want to learn. A few questions later you will have a book, or a primer if you ask for one.")
                             .foregroundStyle(.secondary)
                             .padding(.vertical, 8)
                     }
@@ -270,12 +320,15 @@ struct TeachView: View {
             } else if teach.readyToBuild {
                 VStack(spacing: 10) {
                     Text(teach.title).font(.title3.weight(.semibold))
+                    Text(teach.scaleLine).font(.callout).foregroundStyle(.secondary)
                     Button {
                         Task { await teach.build() }
                     } label: {
-                        Text("Build this book").padding(.horizontal, 24).padding(.vertical, 6)
+                        Text(teach.buildLabel).padding(.horizontal, 24).padding(.vertical, 6)
                     }
                     .buttonStyle(.borderedProminent)
+                    Button(teach.otherScaleLabel) { teach.scale = teach.otherScale }
+                        .buttonStyle(.plain).foregroundStyle(.tint).font(.callout)
                     Button("Keep talking") { teach.brief = "" }
                         .buttonStyle(.plain).foregroundStyle(.secondary).font(.callout)
                 }

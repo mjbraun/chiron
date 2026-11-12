@@ -6,7 +6,10 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"time"
 
+	"github.com/mjbraun/chiron/server/devagent"
+	"github.com/mjbraun/chiron/server/primer"
 	"github.com/mjbraun/chiron/server/roles"
 )
 
@@ -59,6 +62,11 @@ type teachCreateRequest struct {
 	// before any unit is authored; the same request again, without it,
 	// authors from the syllabus on disk.
 	PlanOnly bool `json:"plan_only,omitempty"`
+	// Scale is book, or primer when that is what the conversation
+	// settled on; a book without one. Prompt is the learner's own ask,
+	// kept as the primer's question.
+	Scale  string `json:"scale,omitempty"`
+	Prompt string `json:"prompt,omitempty"`
 }
 
 // slugify normalises a model-proposed slug into a directory-safe id.
@@ -93,6 +101,15 @@ func (s *Server) handleTeachCreate(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "malformed request: %v", err)
 		return
 	}
+	switch req.Scale {
+	case "", roles.ScaleBook:
+	case roles.ScalePrimer:
+		s.teachPrimer(w, req)
+		return
+	default:
+		writeError(w, http.StatusUnprocessableEntity, "scale must be primer or book")
+		return
+	}
 	slug := slugify(req.Slug)
 	if !slugOK.MatchString(slug) {
 		writeError(w, http.StatusUnprocessableEntity, "slug must contain letters or digits")
@@ -115,6 +132,51 @@ func (s *Server) handleTeachCreate(w http.ResponseWriter, r *http.Request) {
 
 	s.startGenerate(slug, req.Title, req.Brief, req.Sources, req.PlanOnly)
 	writeJSON(w, http.StatusOK, job)
+}
+
+// teachPrimer writes the primer a Teach-me conversation settled on. It
+// is a capture with nothing captured: the brief stands in for the
+// planning turns, and the document is authored at once, as a primer
+// built from the capture card is.
+func (s *Server) teachPrimer(w http.ResponseWriter, req teachCreateRequest) {
+	title, brief := strings.TrimSpace(req.Title), strings.TrimSpace(req.Brief)
+	prompt := strings.TrimSpace(req.Prompt)
+	if prompt == "" {
+		prompt = title
+	}
+	if brief == "" || prompt == "" {
+		writeError(w, http.StatusUnprocessableEntity, "a primer needs a brief and a title")
+		return
+	}
+	seed := title
+	if seed == "" {
+		seed = prompt
+	}
+	primersMu.Lock()
+	defer primersMu.Unlock()
+	m := &primer.Meta{
+		ID: s.uniquePrimerID(seed), Title: title, Prompt: prompt,
+		Status: primer.StatusAuthoring, Scale: roles.ScalePrimer,
+		Brief: brief, Done: true, CapturedAt: time.Now().UTC(),
+	}
+	m.Named = m.Title != ""
+	if m.Title == "" {
+		m.Title = workingTitle(prompt)
+	}
+	if err := primer.Save(s.primersRoot(), m); err != nil {
+		writeError(w, http.StatusInternalServerError, "save draft: %v", err)
+		return
+	}
+	s.primersMu.Lock()
+	s.primers[m.ID] = m
+	s.primersMu.Unlock()
+	s.renders.Add(1)
+	go func() {
+		defer s.renders.Done()
+		defer devagent.KeepAwake(s.Awake, "primer-"+m.ID, s.RenewEvery)()
+		s.authorPrimer(m, brief)
+	}()
+	writeJSON(w, http.StatusOK, map[string]any{"subject": m.ID, "status": m.Status, "title": m.Title, "scale": m.Scale})
 }
 
 func (s *Server) handleTeachJobs(w http.ResponseWriter, r *http.Request) {
