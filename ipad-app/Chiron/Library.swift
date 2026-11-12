@@ -253,10 +253,13 @@ final class Library: ObservableObject {
                 title = "Chiron has a question"
             } else if r.merged {
                 title = "Your change is in; its \(r.pending == "deploy" ? "deploy" : "build") is pending"
+            } else if r.answered {
+                title = "Chiron answered"
             } else {
                 title = r.status == "ready" ? "Your change is built" : "The change could not be made"
             }
-            notices.notify(id: "request-\(r.id)", title: title, body: r.waiting ? r.question ?? r.text : r.text)
+            let body = r.waiting ? r.question ?? r.text : r.answered ? r.summary ?? r.text : r.text
+            notices.notify(id: "request-\(r.id)", title: title, body: body)
         }
         openRequests = Set(list.filter(\.open).map(\.id))
         watchRequests()

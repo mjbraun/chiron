@@ -268,6 +268,34 @@ func TestAQuestionMakesTheRequestWait(t *testing.T) {
 	}
 }
 
+// A request that was a question is answered, not failed: the agent ends
+// with "ANSWER: ", no change is made, the answer is what Matt reads, and
+// the worktree, which holds nothing, goes.
+func TestAnAnswerClosesTheRequestWithoutAChange(t *testing.T) {
+	x := &fakeExec{answer: map[string]string{"git log": ""}, stream: []string{
+		`{"type":"result","result":"ANSWER: Yes. Chiron follows the iPad's appearance; the switch at dusk is the system's own setting."}`,
+	}}
+	a, store := agent(t, x)
+	r, _ := store.Create("do we support dark mode?", nil, nil)
+	a.Once()
+	got, _ := store.Get(r.ID)
+	if got.Status != devreq.Answered || got.Reason != "" {
+		t.Fatalf("status %s reason %q", got.Status, got.Reason)
+	}
+	if !strings.HasPrefix(got.Summary, "Yes. Chiron follows") {
+		t.Errorf("the answer, without its marker, is the summary: %q", got.Summary)
+	}
+	if !x.did("git -C /repo worktree remove") || !x.did("git -C /repo branch -D") {
+		t.Errorf("an empty worktree is not kept for a person: %v", x.calls)
+	}
+	if x.did("make test") || x.did("git -C /repo merge") {
+		t.Errorf("nothing to test or merge: %v", x.calls)
+	}
+	if !strings.Contains(got.Last, "answered") {
+		t.Errorf("the log says so: %q", got.Last)
+	}
+}
+
 // An answered request goes back to the agent in the worktree it left,
 // with the questions and answers so far in its brief.
 func TestAnAnsweredRequestResumesWhereItStopped(t *testing.T) {

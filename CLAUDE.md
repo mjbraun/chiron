@@ -47,7 +47,8 @@ You are on the machine that serves the book. Facts that matter:
   with `QUESTION: ...`; the request waits (status `waiting`, the
   wrench fills orange), Matt answers in the requests card (`POST
   /dev/requests/{id}/answer`), and the request is queued again into the
-  same worktree with the questions and answers in its brief. While it works a request, the agent holds
+  same worktree with the questions and answers in its brief. A request that was a question ends with `ANSWER: ...`: the request is
+  `answered`, nothing is changed, and its worktree goes. While it works a request, the agent holds
   the sprite awake with a runtime task (`sprite-env curl /v1/tasks`
   lists it as `request-<id>`); nothing else keeps a sprite from pausing
   when no one is connected.

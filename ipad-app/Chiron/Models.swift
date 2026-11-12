@@ -1107,6 +1107,9 @@ struct ChangeRequest: Codable, Identifiable, Equatable {
     /// In main, with its deploy or build still to get through.
     var merged: Bool { status == "merged" }
 
+    /// A question, answered; nothing was changed.
+    var answered: Bool { status == "answered" }
+
     /// Still in the agent's hands.
-    var open: Bool { status != "ready" && status != "failed" && !merged && !waiting }
+    var open: Bool { status != "ready" && status != "failed" && !merged && !waiting && !answered }
 }

@@ -455,6 +455,22 @@ final class LibraryTests: XCTestCase {
         fake.onChangeRequests = { [failed, built, old] }
         try await wait(for: "the second word") { notices.sent.count == 2 }
         XCTAssertEqual(notices.sent.last?.title, "The change could not be made")
+
+        // A request that was a question: the answer is the word, and the
+        // request is done, not failed.
+        var asked = working
+        asked.id = "req-3"
+        asked.text = "do we support dark mode?"
+        fake.onChangeRequests = { [asked, failed, built, old] }
+        await library.refreshRequests()
+        asked.status = "answered"
+        asked.summary = "Yes: Chiron follows the iPad's appearance."
+        fake.onChangeRequests = { [asked, failed, built, old] }
+        try await wait(for: "the answer") { notices.sent.count == 3 }
+        XCTAssertEqual(notices.sent.last?.title, "Chiron answered")
+        XCTAssertEqual(notices.sent.last?.body, "Yes: Chiron follows the iPad's appearance.")
+        XCTAssertFalse(asked.open)
+        XCTAssertTrue(asked.answered)
     }
 }
 

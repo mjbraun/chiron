@@ -217,7 +217,7 @@ struct StatusPill: View {
 
     private var colour: Color {
         switch status {
-        case "ready": return .green
+        case "ready", "answered": return .green
         case "failed": return .red
         case "merged": return .teal
         case "queued", ChangeRequest.keptHere: return .secondary

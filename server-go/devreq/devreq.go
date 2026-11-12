@@ -20,9 +20,10 @@ import (
 
 // The states a request moves through, in order; failed can follow any
 // up to the merge. Waiting is the agent stopped to ask Matt something;
-// his answer queues the request again. Merged is the change in main
-// with its deploy or app build not yet through: the next request that
-// gets through that step carries it to ready.
+// his answer queues the request again. Answered is a request that was a
+// question: the agent answered it and changed nothing. Merged is the
+// change in main with its deploy or app build not yet through: the next
+// request that gets through that step carries it to ready.
 const (
 	Queued   = "queued"
 	Waiting  = "waiting"
@@ -31,6 +32,7 @@ const (
 	Building = "building"
 	Merged   = "merged"
 	Ready    = "ready"
+	Answered = "answered"
 	Failed   = "failed"
 )
 

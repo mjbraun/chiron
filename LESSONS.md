@@ -5,6 +5,15 @@ symptom, the cause, what to do. Add to it in the same commit as the fix.
 
 ## iPad app
 
+- **The build Mac's unit-test step failed with zero tests after an Xcode
+  update (2026-11-11).** `xcodebuild` on truman said "CoreSimulator is
+  out of date" and found no Simulator destination, so `sim-run.sh`
+  reported `result unknown, 0 tests` and the app build failed. The
+  update leaves the CoreSimulator framework behind until `sudo xcodebuild
+  -runFirstLaunch` (or Xcode's first launch) installs it; `xcrun simctl
+  list devices available` then lists devices again. The sprite's
+  `tailscale status` showing the build Mac "offline" is not the test of
+  reach either: `ssh macbook` through its forced command is.
 - **The connection badge flickered orange and green on a good network
   (2026-11-10).** The requests card asks the server for its latest app
   build every fifteen seconds, the server answers 404 "no build yet"

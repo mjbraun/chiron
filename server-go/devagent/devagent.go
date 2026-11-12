@@ -144,6 +144,16 @@ func (a *Agent) handle(r *devreq.Request) {
 	}
 	commits, _ := a.Exec.Run(wt, "git", "-C", wt, "log", "--oneline", "main.."+branch)
 	if strings.TrimSpace(commits) == "" {
+		// A question answered is the request done; a worktree with
+		// nothing in it is not kept for a person.
+		if ans := answer(r.Summary); ans != "" {
+			r.Status = devreq.Answered
+			r.Summary = ans
+			a.Exec.Run(a.Repo, "git", "-C", a.Repo, "worktree", "remove", "--force", wt)
+			a.Exec.Run(a.Repo, "git", "-C", a.Repo, "branch", "-D", branch)
+			say("answered, with no change to make")
+			return
+		}
 		fail("the agent made no change")
 		return
 	}
@@ -249,6 +259,7 @@ func (a *Agent) prompt(r *devreq.Request) string {
 - Before your final message, commit your work with git commit and a message saying what changed and why, in the voice of the log. A request whose work is left uncommitted is committed on your behalf under a poorer message. Never push; never deploy: the runner does both once the suite is green.
 - Never use em or en dashes, only hyphens. No attribution lines in commits.
 - If the request is unsafe, make no change and say why in your final message.
+- If the request is a question, or asks for what Chiron already does, answer it and change nothing: make your final message the answer, beginning "ANSWER: ". Matt reads it on the iPad as the request's outcome.
 - If it is unclear enough that you would be guessing at what Matt wants, ask him instead: stop, and make your final message only the question, beginning "QUESTION: ". He answers on the iPad and the request comes back to you here. Ask only what the repo cannot tell you, and put everything he needs to answer in the one question.
 When done, your final message is a short summary of what you changed and why, for Matt to read on the iPad.`)
 	return b.String()
@@ -278,6 +289,16 @@ func question(summary string) string {
 		return ""
 	}
 	return strings.TrimSpace(strings.TrimPrefix(s, "QUESTION:"))
+}
+
+// answer is what the agent's final message says when the request was a
+// question it answered without a change, and "" otherwise.
+func answer(summary string) string {
+	s := strings.TrimSpace(summary)
+	if !strings.HasPrefix(s, "ANSWER:") {
+		return ""
+	}
+	return strings.TrimSpace(strings.TrimPrefix(s, "ANSWER:"))
 }
 
 func touches(changed string, prefixes ...string) bool {
