@@ -71,14 +71,24 @@ cd ipad-app
 step "xcodegen"
 xcodegen generate -q >>"$LOG" 2>&1 || fail "xcodegen"
 
+# The tests that failed, by name and message, into the log: the sprite
+# fetches build.log, not the result bundle.
+failures() {
+  xcrun xcresulttool get test-results summary --path "$1" 2>/dev/null | python3 -c '
+import json, sys
+for f in json.load(sys.stdin).get("testFailures", []):
+    print("FAILED", f.get("testName", "?"), "::", " ".join(f.get("failureText", "").split())[:400])' >>"$LOG" 2>&1 || true
+}
+
 step "unit tests in the Simulator"
 if ! ../scripts/sim-run.sh fast ChironTests >>"$LOG" 2>&1; then
+  failures build-sim/fast.xcresult
   fail "unit tests (see build.log)"
 fi
 read -r TESTS_PASSED TESTS_FAILED < <(xcrun xcresulttool get test-results summary --path build-sim/fast.xcresult 2>/dev/null \
   | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d.get("passedTests",0), d.get("failedTests",0))')
 step "tests: $TESTS_PASSED passed, $TESTS_FAILED failed"
-[ "$TESTS_FAILED" -eq 0 ] || fail "$TESTS_FAILED unit tests failed"
+[ "$TESTS_FAILED" -eq 0 ] || { failures build-sim/fast.xcresult; fail "$TESTS_FAILED unit tests failed"; }
 if [ "$(conf ui_tests)" = "1" ]; then
   step "UI tests in the Simulator"
   ../scripts/sim-run.sh test >>"$LOG" 2>&1 || fail "UI tests (see build.log)"
