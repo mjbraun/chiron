@@ -5,6 +5,17 @@ symptom, the cause, what to do. Add to it in the same commit as the fix.
 
 ## iPad app
 
+- **The build Mac reported one unit test failing that passes everywhere
+  else (2026-11-12).** Its `build-for-testing` had died first: the Xcode
+  update had also dropped the Metal Toolchain, which SwiftTerm's shader
+  needs (`xcodebuild -downloadComponent MetalToolchain` puts it back).
+  `sim-run.sh fast` swallowed the build error and ran
+  `test-without-building` on the products of an earlier build, so a
+  stale binary's verdict went into build.log as if it were this
+  commit's. `sim-run.sh` now stops when the build fails and reads only a
+  result bundle this run wrote; a build error on truman reads as one.
+  When the build Mac's verdict differs from the Simulator here, look
+  for `TEST BUILD FAILED` above the test lines before reading the test.
 - **The build Mac's unit-test step failed with zero tests after an Xcode
   update (2026-11-11).** `xcodebuild` on truman said "CoreSimulator is
   out of date" and found no Simulator destination, so `sim-run.sh`

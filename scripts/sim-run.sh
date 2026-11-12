@@ -48,6 +48,23 @@ if [ -z "$UDID" ]; then
   exit 1
 fi
 
+# Build the app and both test bundles, and stop here if that fails: the
+# products left by an earlier build would otherwise be tested, and a
+# build error (a Mac whose Xcode lost a toolchain, say) would read as
+# whatever that old binary happens to fail. Prints the .xctestrun to run.
+build_for_testing() {
+  rm -rf build-sim/fast.xcresult build-sim/parallel.xcresult
+  local out=build-sim/build-for-testing.log built=0
+  xcodebuild -project Chiron.xcodeproj -scheme Chiron -skipPackagePluginValidation \
+    -destination "platform=iOS Simulator,id=$UDID" \
+    -derivedDataPath "build-sim" build-for-testing -quiet >"$out" 2>&1 || built=$?
+  grep -vE "^$|objc\[[0-9]+\]: Class" "$out" >&2 || true
+  [ "$built" -eq 0 ] || { echo "build-for-testing failed; nothing was tested" >&2; exit 1; }
+  # The scheme's own .xctestrun is the one that carries both test targets;
+  # the project-named one has only the unit tests.
+  ls -t build-sim/Build/Products/Chiron_iphonesimulator*.xctestrun 2>/dev/null | head -1
+}
+
 cmd="${1:-}"
 case "$cmd" in
   shot)
@@ -74,15 +91,11 @@ case "$cmd" in
     xcrun simctl bootstatus "$UDID" -b >/dev/null
     defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
     cd "$APPDIR"
-    xcodebuild -project Chiron.xcodeproj -scheme Chiron -skipPackagePluginValidation \
-      -destination "platform=iOS Simulator,id=$UDID" \
-      -derivedDataPath "build-sim" build-for-testing -quiet 2>&1 | grep -vE "^$|objc\[[0-9]+\]: Class" || true
-    run=$(ls -t build-sim/Build/Products/Chiron_iphonesimulator*.xctestrun 2>/dev/null | head -1)
-    [ -n "$run" ] || { echo "no xctestrun; build-for-testing failed" >&2; exit 1; }
+    run=$(build_for_testing)
+    [ -n "$run" ] || { echo "no xctestrun after build-for-testing" >&2; exit 1; }
     only=()
     for id in "$@"; do only+=("-only-testing:$id"); done
     log="build-sim/parallel.xcresult"
-    rm -rf "$log"
     xcodebuild test-without-building -xctestrun "$run" -resultBundlePath "$log" \
       -destination "platform=iOS Simulator,id=$UDID" "${only[@]}" \
       -parallel-testing-enabled YES -maximum-parallel-testing-workers "$workers" -quiet 2>&1 \
@@ -96,13 +109,8 @@ case "$cmd" in
     xcrun simctl bootstatus "$UDID" -b >/dev/null
     defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
     cd "$APPDIR"
-    xcodebuild -project Chiron.xcodeproj -scheme Chiron -skipPackagePluginValidation \
-      -destination "platform=iOS Simulator,id=$UDID" \
-      -derivedDataPath "build-sim" build-for-testing -quiet 2>&1 | grep -vE "^$|objc\[[0-9]+\]: Class" || true
-    # The scheme's own .xctestrun is the one that carries both test targets;
-    # the project-named one has only the unit tests.
-    run=$(ls -t build-sim/Build/Products/Chiron_iphonesimulator*.xctestrun 2>/dev/null | head -1)
-    [ -n "$run" ] || { echo "no xctestrun; build-for-testing failed" >&2; exit 1; }
+    run=$(build_for_testing)
+    [ -n "$run" ] || { echo "no xctestrun after build-for-testing" >&2; exit 1; }
     only=()
     if [ "$#" -eq 0 ]; then
       only=(-only-testing:ChironTests)
@@ -113,7 +121,6 @@ case "$cmd" in
     # it is told where to put one; reading the newest there would report the
     # last full run's verdict instead of this one's.
     log="build-sim/fast.xcresult"
-    rm -rf "$log"
     xcodebuild test-without-building -xctestrun "$run" -resultBundlePath "$log" \
       -destination "platform=iOS Simulator,id=$UDID" "${only[@]}" -quiet 2>&1 \
       | grep -vE "^$|objc\[[0-9]+\]: Class" || true
@@ -130,12 +137,17 @@ case "$cmd" in
     # fails over an existing copy (see below), so clear it first.
     xcrun simctl uninstall "$UDID" "$BUNDLE" 2>/dev/null || true
     cd "$APPDIR"
+    # xcodebuild exits non-zero for a failed build and for a failed test
+    # alike; the result bundle tells them apart, so only one written by
+    # this run counts - an earlier run's would stand in for a build that
+    # failed before any test ran.
+    mkdir -p build-sim && started=$(mktemp build-sim/.test-started.XXXXXX)
     xcodebuild -project Chiron.xcodeproj -scheme Chiron -skipPackagePluginValidation \
       -destination "platform=iOS Simulator,id=$UDID" \
       -derivedDataPath "build-sim" test -quiet 2>&1 | grep -vE "^$|objc\[[0-9]+\]: Class" || true
-    # xcodebuild's own exit status is lost in the pipe; the result bundle says.
-    log=$(ls -td build-sim/Logs/Test/*.xcresult 2>/dev/null | head -1)
-    [ -n "$log" ] || { echo "no test result bundle" >&2; exit 1; }
+    log=$(find build-sim/Logs/Test -maxdepth 1 -name '*.xcresult' -newer "$started" 2>/dev/null | head -1)
+    rm -f "$started"
+    [ -n "$log" ] || { echo "no test result bundle from this run; the build failed before any test ran" >&2; exit 1; }
     xcrun xcresulttool get test-results summary --path "$log" 2>/dev/null | grep -E '"(result|totalTestCount|passedTests|failedTests)"' || true
     xcrun xcresulttool get test-results summary --path "$log" 2>/dev/null | grep -q '"result" : "Passed"'
     exit $? ;;
