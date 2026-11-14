@@ -937,6 +937,7 @@ final class Library: ObservableObject {
         let primer = subjects.first(where: { $0.id == id })?.isPrimer == true
         let isPiece = subjects.first(where: { $0.id == id })?.isPiece == true
         let isPDF = subjects.first(where: { $0.id == id })?.isPDF == true
+        let built = subjects.first(where: { $0.id == id })?.isBuiltBook == true
         if piece?.id == id { piece = nil }
         do {
             if isPiece {
@@ -947,6 +948,8 @@ final class Library: ObservableObject {
                 try await service.deleteDocument(id: id)
                 try? FileManager.default.removeItem(at: documentFile(id))
                 try? FileManager.default.removeItem(at: documentVersionMarker(id))
+            } else if built {
+                try await service.deleteSubject(id: id)
             } else {
                 try await service.forgetReading(id: id)
             }

@@ -26,6 +26,7 @@ type captureReply struct {
 }
 
 type shelfRow struct {
+	Built      bool      `json:"built"`
 	Version    int       `json:"version"`
 	Versions   []Version `json:"versions"`
 	ID         string    `json:"id"`

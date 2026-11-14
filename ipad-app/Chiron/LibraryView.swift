@@ -321,7 +321,9 @@ struct LibraryRow: View {
         // a PDF's ink goes with the PDF.
         .confirmationDialog(subject.isPiece ? "Delete \"\(subject.title)\"?" : "Take \"\(subject.title)\" off the shelf?",
                             isPresented: $confirmingDelete, titleVisibility: .visible) {
-            Button(subject.isPiece ? "Delete the piece and its revisions" : "Take it off the shelf, ink and all", role: .destructive) {
+            Button(subject.isPiece ? "Delete the piece and its revisions"
+                   : subject.isBuiltBook ? "Take it off the shelf, chapters and record and all"
+                   : "Take it off the shelf, ink and all", role: .destructive) {
                 Task { await library.forget(subject.id) }
             }
             Button("Keep it", role: .cancel) {}
@@ -376,9 +378,9 @@ struct LibraryRow: View {
                     Text("Kept on the server with their ink and marks.")
                 }
             }
-            if subject.isFeed || subject.isReading || subject.isPrimer || subject.isPiece || subject.isPDF {
+            if subject.isFeed || subject.isReading || subject.isPrimer || subject.isPiece || subject.isPDF || subject.isBuiltBook {
                 Button(role: .destructive) {
-                    if subject.isPiece || subject.isPDF {
+                    if subject.isPiece || subject.isPDF || subject.isBuiltBook {
                         confirmingDelete = true
                     } else {
                         Task { await library.forget(subject.id) }

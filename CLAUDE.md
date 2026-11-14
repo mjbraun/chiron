@@ -83,6 +83,11 @@ You are on the machine that serves the book. Facts that matter:
   follows the device's page map, and marks follow their chapters and find
   their words again on the device (`reanchor` in book.js), or wait
   detached at the chapter's top. Design: `IPAD-PLAN.md` section 15.
+- A book built here from a brief (a `corpus-<id>` directory beside the
+  server, discovered at boot) is the reader's to take off the shelf:
+  `DELETE /subjects/{id}` removes its corpus and state for good, the
+  shelf row says `built`, the app's shelf menu and `chiron delete` use
+  it. A book the server is configured with refuses (409).
 - Plans and status: `IPAD-PLAN.md`, `SPRITE-DEV-PLAN.md`. Open material
   the book builder may adapt, with licences and fetch recipes, and the
   design for building from it: `OPEN-SOURCES.md`.

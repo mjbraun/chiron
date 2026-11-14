@@ -514,6 +514,7 @@ func (s *Server) handlePrimerDelete(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	delete(s.subjects, id)
 	s.mu.Unlock()
+	s.dropActive(id)
 	s.dropDraft(m)
 	writeJSON(w, http.StatusOK, map[string]any{"subject": id, "deleted": true})
 }

@@ -36,7 +36,7 @@ const usage = `usage:
                                        write the primer or start the book, with the
                                        brief the plan settled on or the one given here
   chiron discard ID                    drop a draft
-  chiron delete ID                     take a primer off the shelf, written or not
+  chiron delete ID                     take a primer, or a book built here, off the shelf
   chiron status ID                     a draft's plan, a book job, or the shelf row
   chiron wait ID [-timeout D]          until ID is ready or failed; prints the row
   chiron read ID [-unit U]             the text of a primer, or of a book's unit
@@ -407,15 +407,24 @@ func (c *client) discard(args []string) (string, error) {
 // status: the shelf decides what the id is. A draft shows its plan, a
 // book being generated its job, anything else its row; the shelf is asked
 // first so a wrong guess does not log a miss on the server.
-// delete takes a primer off the shelf for good.
+// delete takes a primer, or a book built here, off the shelf for good.
+// Each has its own route; the shelf says which the row is.
 func (c *client) delete(args []string) (string, error) {
 	fs := flags("delete", args)
 	id, err := idOf(fs, args)
 	if err != nil {
 		return "", err
 	}
+	route := "/primer/" + id
+	if rows, err := c.rows(); err == nil {
+		for _, r := range rows.Subjects {
+			if r.ID == id && r.Kind == "book" {
+				route = "/subjects/" + id
+			}
+		}
+	}
 	var out json.RawMessage
-	if err := c.call("DELETE", "/primer/"+id, nil, &out); err != nil {
+	if err := c.call("DELETE", route, nil, &out); err != nil {
 		return "", err
 	}
 	return pretty(out), nil

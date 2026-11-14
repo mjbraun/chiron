@@ -170,6 +170,8 @@ final class FakeService: ChironService {
     func forgetReading(id: String) async throws { forgotten.append(id) }
     var primersDeleted: [String] = []
     func deletePrimer(id: String) async throws { primersDeleted.append(id) }
+    var subjectsDeleted: [String] = []
+    func deleteSubject(id: String) async throws { subjectsDeleted.append(id) }
     var feedsFollowed: [String] = []
     var onFollowFeed: (String) throws -> ImportedBook = { _ in throw URLError(.cannotConnectToHost) }
     func followFeed(url: String) async throws -> ImportedBook {

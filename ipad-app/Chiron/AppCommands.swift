@@ -500,7 +500,7 @@ enum AppCommands {
             "settings_card": library.settingsShown,
             "break_time": library.breakTime,
             "capture_answer": library.captureAnswer ?? "",
-            "shelf_rows": library.subjects.map { ["id": $0.id, "kind": $0.kind ?? "book", "status": $0.status ?? "", "scale": $0.scale ?? "", "progress": $0.progress ?? "", "shelf": $0.shelf ?? "", "unread": $0.unread ?? 0, "updated": $0.updatedAt ?? "", "version": $0.version ?? 0] },
+            "shelf_rows": library.subjects.map { ["id": $0.id, "kind": $0.kind ?? "book", "status": $0.status ?? "", "scale": $0.scale ?? "", "progress": $0.progress ?? "", "shelf": $0.shelf ?? "", "unread": $0.unread ?? 0, "updated": $0.updatedAt ?? "", "version": $0.version ?? 0, "built": $0.built ?? false] },
             "shelves": library.shelves.map { ["id": $0.id, "name": $0.name, "subjects": $0.subjects] },
             "open_shelf": { if case .shelf(let id) = library.scope { return id } else { return "" } }(),
             "scope": library.scope?.harness ?? "",

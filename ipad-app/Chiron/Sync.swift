@@ -60,6 +60,8 @@ protocol ChironService: AnyObject {
     func forgetReading(id: String) async throws
     /// Take a primer off the shelf, written or still a draft.
     func deletePrimer(id: String) async throws
+    /// Take a book built here off the shelf, chapters and record and all.
+    func deleteSubject(id: String) async throws
     /// One of an imported book's pictures, as bytes.
     func bookAsset(subject: String, name: String) async throws -> Data
     func documentData(id: String) async throws -> Data
@@ -425,6 +427,13 @@ final class Sync: ObservableObject, ChironService {
 
     func deletePrimer(id: String) async throws {
         var req = try request("/primer/\(id)", timeout: 60)
+        req.httpMethod = "DELETE"
+        let (_, resp) = try await URLSession.shared.data(for: req)
+        guard (resp as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
+    }
+
+    func deleteSubject(id: String) async throws {
+        var req = try request("/subjects/\(id)", timeout: 60)
         req.httpMethod = "DELETE"
         let (_, resp) = try await URLSession.shared.data(for: req)
         guard (resp as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }

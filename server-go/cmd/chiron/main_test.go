@@ -42,6 +42,8 @@ func (f *fake) serve(w http.ResponseWriter, r *http.Request) {
 		})
 	case r.Method == "DELETE" && strings.HasPrefix(r.URL.Path, "/primer/"):
 		json.NewEncoder(w).Encode(map[string]any{"subject": strings.TrimPrefix(r.URL.Path, "/primer/"), "deleted": true})
+	case r.Method == "DELETE" && strings.HasPrefix(r.URL.Path, "/subjects/"):
+		json.NewEncoder(w).Encode(map[string]any{"subject": strings.TrimPrefix(r.URL.Path, "/subjects/"), "deleted": true})
 	case r.URL.Path == "/readings/page":
 		json.NewEncoder(w).Encode(map[string]any{"id": "read-1", "title": "Prompt injection in 2026", "chapters": 1})
 	case r.URL.Path == "/feeds" && r.Method == "POST":
@@ -244,6 +246,21 @@ func TestAPageAndABlogGoOnTheShelfFromTheShell(t *testing.T) {
 }
 
 // A primer the reader is done with goes from the shell too.
+// A built book goes through the book route; the shelf says which a row is.
+func TestABuiltBookIsDeletedThroughItsOwnRoute(t *testing.T) {
+	f, c := newFake(t)
+	out, err := run(c, "delete", []string{"ai"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f.last.method != "DELETE" || f.last.path != "/subjects/ai" {
+		t.Errorf("asked %s %s", f.last.method, f.last.path)
+	}
+	if !strings.Contains(out, "deleted") {
+		t.Errorf("printed %q", out)
+	}
+}
+
 func TestAPrimerCanBeDeletedFromTheShell(t *testing.T) {
 	f, c := newFake(t)
 	out, err := run(c, "delete", []string{"primer-why"}, nil)

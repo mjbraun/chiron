@@ -153,4 +153,26 @@ final class ForgetPrimerTests: XCTestCase {
         XCTAssertTrue(library.subjects.isEmpty)
         XCTAssertNil(library.shelfError)
     }
+
+    /// A book built here goes through the book route, with its chapters
+    /// and record; a book the server is configured with offers no way off.
+    func testABuiltBookIsTakenOffTheShelfThroughItsOwnRoute() async {
+        let fake = FakeService()
+        var rows = [SubjectInfo(id: "tiny", title: "A Tiny Book", unitsTotal: 3, kind: "book", built: true),
+                    SubjectInfo(id: "ai", title: "How AI Works", unitsTotal: 11, kind: "book")]
+        fake.onSubjects = { SubjectsResponse(subjects: rows, active: nil, shelves: []) }
+        let library = Library(storage: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString),
+                              service: fake)
+        await library.refresh()
+        XCTAssertTrue(library.subjects[0].isBuiltBook)
+        XCTAssertFalse(library.subjects[1].isBuiltBook, "a configured book is not the reader's to remove")
+
+        rows.removeFirst()
+        await library.forget("tiny")
+
+        XCTAssertEqual(fake.subjectsDeleted, ["tiny"])
+        XCTAssertTrue(fake.forgotten.isEmpty && fake.primersDeleted.isEmpty, "a built book is neither a reading nor a primer")
+        XCTAssertEqual(library.subjects.map(\.id), ["ai"])
+        XCTAssertNil(library.shelfError)
+    }
 }

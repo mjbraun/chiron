@@ -108,8 +108,12 @@ type Subject struct {
 	Title string
 	// Kind is "" for a book and KindPrimer for a captured primer, which has
 	// no check and grows from margin notes.
-	Kind     string
-	Primer   *primer.Meta
+	Kind   string
+	Primer *primer.Meta
+	// Built marks a book discovered beside the server, written here from
+	// a brief: the learner's to take off the shelf, where a configured
+	// book is not.
+	Built    bool
 	Corpus   *corpus.Corpus
 	Learner  *state.Learner
 	StateDir string
@@ -307,6 +311,22 @@ func (s *Server) markActive(id string) {
 	}
 }
 
+// dropActive forgets id as the open book when it was: a book taken off
+// the shelf must not stay the one the shelf says is open.
+func (s *Server) dropActive(id string) {
+	s.activeMu.Lock()
+	defer s.activeMu.Unlock()
+	if s.active != id {
+		return
+	}
+	s.active = ""
+	if s.activePath != "" {
+		if err := os.WriteFile(s.activePath, []byte("\n"), 0o644); err != nil {
+			log.Printf("active-subject: %v", err)
+		}
+	}
+}
+
 func (s *Server) activeSubject() string {
 	s.activeMu.Lock()
 	defer s.activeMu.Unlock()
@@ -404,6 +424,9 @@ func (s *Server) Discover() []string {
 		if err := s.register(id, title, dir, filepath.Join(parent, "state", id)); err != nil {
 			continue
 		}
+		s.mu.Lock()
+		s.subjects[id].Built = true
+		s.mu.Unlock()
 		found = append(found, id)
 	}
 	return found
@@ -414,6 +437,38 @@ func (s *Server) subject(id string) (*Subject, bool) {
 	defer s.mu.RUnlock()
 	sub, ok := s.subjects[id]
 	return sub, ok
+}
+
+// handleSubjectDelete takes a book built here off the shelf for good: its
+// chapters, its learner record and its marks go with it, and it stays gone
+// after a restart because the corpus directory on disk was the record. A
+// configured book is not the learner's to remove, and a primer or a
+// reading has its own route; each says so.
+func (s *Server) handleSubjectDelete(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("subject")
+	sub, ok := s.subject(id)
+	if !ok {
+		writeError(w, http.StatusNotFound, "no subject %q", id)
+		return
+	}
+	if sub.Kind != "" {
+		writeError(w, http.StatusConflict, "%q is a %s; it goes through its own route", id, sub.Kind)
+		return
+	}
+	if !sub.Built {
+		writeError(w, http.StatusConflict, "%q is part of the server's configuration, not a book built here", id)
+		return
+	}
+	s.mu.Lock()
+	delete(s.subjects, id)
+	s.mu.Unlock()
+	s.dropActive(id)
+	for _, dir := range []string{sub.Corpus.Dir, sub.StateDir} {
+		if err := os.RemoveAll(dir); err != nil {
+			log.Printf("delete %s: %v", id, err)
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"subject": id, "deleted": true})
 }
 
 func (s *Server) allSubjects() []*Subject {
@@ -512,6 +567,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /primer/{subject}/build", s.handlePrimerBuild)
 	mux.HandleFunc("POST /primer/{subject}/discard", s.handlePrimerDiscard)
 	mux.HandleFunc("DELETE /primer/{subject}", s.handlePrimerDelete)
+	mux.HandleFunc("DELETE /subjects/{subject}", s.handleSubjectDelete)
 	mux.HandleFunc("POST /primer/{subject}/extend", s.handlePrimerExtend)
 	mux.HandleFunc("POST /agent/pubkey", s.handleEnrolKey)
 	mux.HandleFunc("GET /agent/keys", s.handleListKeys)
@@ -625,6 +681,8 @@ func (s *Server) handleSubjects(w http.ResponseWriter, _ *http.Request) {
 		Version  int       `json:"version,omitempty"`
 		Versions []Version `json:"versions,omitempty"`
 		URL      string    `json:"url,omitempty"`
+		// Built says a book was written here and may be taken off the shelf.
+		Built bool `json:"built,omitempty"`
 		// The shelf it is on, if any.
 		Shelf string `json:"shelf,omitempty"`
 		// When it last changed or was last opened, for ordering by recency.
@@ -633,7 +691,7 @@ func (s *Server) handleSubjects(w http.ResponseWriter, _ *http.Request) {
 	out := []row{}
 	for _, sub := range s.allSubjects() {
 		r := row{
-			ID: sub.ID, Title: sub.Title, Kind: "book",
+			ID: sub.ID, Title: sub.Title, Kind: "book", Built: sub.Built,
 			UnitsTotal:   len(sub.Corpus.UnitOrder()),
 			UnitsCleared: len(sub.Learner.ClearedUnits()),
 			CurrentUnit:  sub.Learner.Snapshot().CurrentUnit,

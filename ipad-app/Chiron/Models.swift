@@ -307,21 +307,27 @@ struct SubjectInfo: Codable, Identifiable {
     let version: Int?
     let versions: [TextVersion]?
     let url: String?
+    /// Books only: built here from a brief, so the reader may take it off
+    /// the shelf; a book the server is configured with stays.
+    let built: Bool?
 
     init(id: String, title: String, unitsTotal: Int? = nil, unitsCleared: Int? = nil, currentUnit: String? = nil,
          debt: Int? = nil, kind: String? = nil, status: String? = nil, error: String? = nil,
          source: PrimerSource? = nil, capturedAt: String? = nil, scale: String? = nil, book: String? = nil,
          progress: String? = nil, shelf: String? = nil, pages: Int? = nil, page: Int? = nil,
          unread: Int? = nil, updatedAt: String? = nil, version: Int? = nil, versions: [TextVersion]? = nil,
-         url: String? = nil) {
+         url: String? = nil, built: Bool? = nil) {
         self.id = id; self.title = title; self.unitsTotal = unitsTotal; self.unitsCleared = unitsCleared
         self.currentUnit = currentUnit; self.debt = debt; self.kind = kind; self.status = status
         self.error = error; self.source = source; self.capturedAt = capturedAt
         self.scale = scale; self.book = book; self.progress = progress
         self.shelf = shelf.flatMap { $0.isEmpty ? nil : $0 }
         self.pages = pages; self.page = page; self.unread = unread; self.updatedAt = updatedAt
-        self.version = version; self.versions = versions; self.url = url
+        self.version = version; self.versions = versions; self.url = url; self.built = built
     }
+
+    /// A book built here, which the reader may be rid of.
+    var isBuiltBook: Bool { (kind ?? "book") == "book" && built == true }
 
     /// A reading that came from a web address is fetched again rather
     /// than replaced by a file.
@@ -400,7 +406,7 @@ struct SubjectInfo: Codable, Identifiable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, title, debt, kind, status, error, source, scale, book, progress, shelf, pages, page, unread, version, versions, url
+        case id, title, debt, kind, status, error, source, scale, book, progress, shelf, pages, page, unread, version, versions, url, built
         case unitsTotal = "units_total"
         case unitsCleared = "units_cleared"
         case currentUnit = "current_unit"
