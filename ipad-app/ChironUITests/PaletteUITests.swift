@@ -217,10 +217,14 @@ final class AskCardUITests: HarnessTestCase {
         let asking = try XCTUnwrap(try state()["asking"] as? [String: Any])
         XCTAssertEqual(asking["turns"] as? Int, 6, "every follow-up was answered")
 
-        let latest = app.staticTexts[more[more.count - 1]]
+        // The questions are long so the thread outgrows the box, and a
+        // query by a label over 128 characters is refused; their openings
+        // find them.
+        let latest = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Follow-up 5:")).firstMatch
         XCTAssertTrue(latest.waitForExistence(timeout: 5), "the latest question is in the card")
         try waitUntil("the thread to scroll to the latest question") { latest.isHittable }
-        XCTAssertFalse(app.staticTexts[first].isHittable, "the first question scrolled out of the box")
+        let opening = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "What counts as sufficient scale")).firstMatch
+        XCTAssertFalse(opening.isHittable, "the first question scrolled out of the box")
         try post("delete")
     }
 }

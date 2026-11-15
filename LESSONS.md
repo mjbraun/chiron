@@ -870,3 +870,13 @@ symptom, the cause, what to do. Add to it in the same commit as the fix.
   140 KB capture failed at exec with "argument list too long". The
   prompt goes to the CLI on stdin now (`run` in `llm/claudecli.go`);
   `TestAPromptLargerThanAnArgumentReachesTheCLIOnStdin` holds it.
+- **XCUITest refuses a label query over 128 characters (2026-11-15).**
+  `app.staticTexts[question]` with a question of 170 characters fails
+  the test before it looks ("string identifier ... exceeds maximum
+  length of 128 characters"), so a test about a thread of long
+  questions never ran. Match the element on the opening of its label
+  (`NSPredicate(format: "label BEGINSWITH %@", ...)`) and keep the
+  long text, which is the point of the test. The test is
+  `AskCardUITests.testFollowUpScrollsTheThreadToTheNewQuestion` in
+  `PaletteUITests.swift`, a file that holds three classes; the test id
+  for `-only-testing` takes the class, not the file.
