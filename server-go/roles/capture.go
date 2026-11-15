@@ -113,6 +113,8 @@ func captureContext(cap Capture) string {
 		// captured from anywhere.
 		text = "(nothing was captured: the reader asked for this in conversation. Write from what you know, and say plainly where you are unsure.)"
 	}
-	fmt.Fprintf(&b, "CAPTURED MATERIAL:\n%s\n", clip(text, 60000))
+	// A capture can be a whole course (the units of a built book run to
+	// 140 KB); the cap is for a pasted PDF, well inside the model's window.
+	fmt.Fprintf(&b, "CAPTURED MATERIAL:\n%s\n", clip(text, 400000))
 	return b.String()
 }

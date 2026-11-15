@@ -856,3 +856,12 @@ symptom, the cause, what to do. Add to it in the same commit as the fix.
   is a space, punctuation or the end of the text; a word or a digit after
   it still means a price or the next opener. `TestFindMathSpans` holds
   the cases.
+- **A primer that says its material "cuts off partway" was fed a prefix
+  (2026-11-15).** The ISO primer, built from the eight units of a book,
+  wrote its back half from general knowledge and said so. Nothing had
+  failed: `captureContext` clipped the captured material at 60 KB, the
+  units ran to 140 KB, and the only trace was the model's own honesty.
+  The cap is 400 KB now, room for a whole captured course, and
+  `TestCaptureContextKeepsAWholeCapturedCourse` holds it. When a built
+  primer or answer hedges that its source is incomplete, check the
+  capture's size against the clip before trusting the hedge.

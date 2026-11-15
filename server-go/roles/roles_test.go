@@ -392,3 +392,15 @@ func TestCaptureContextSaysWhenNothingWasCaptured(t *testing.T) {
 		t.Errorf("context = %q", got)
 	}
 }
+
+// A captured course of eight units is read to its last line: the writer
+// of a primer sees the whole of what the reader captured, not a prefix
+// that stops partway through and leaves the rest to general knowledge.
+func TestCaptureContextKeepsAWholeCapturedCourse(t *testing.T) {
+	unit := strings.Repeat("A paragraph about the audit cycle and the scope statement.\n", 300)
+	text := strings.Repeat("# unit\n"+unit, 8) + "\n- **ISO/IEC 42005**: AI system impact assessment."
+	got := captureContext(Capture{Prompt: "a primer", Text: text})
+	if !strings.Contains(got, "ISO/IEC 42005") {
+		t.Errorf("a %d-byte capture lost its last line: ends %q", len(text), got[len(got)-80:])
+	}
+}
