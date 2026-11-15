@@ -16,7 +16,7 @@ import (
 // exactly the kind of thing that comes back silently.
 func TestCommandDisablesTools(t *testing.T) {
 	c := &ClaudeCLI{}
-	argv := c.Command("grader", "PROMPT", "SYSTEM")
+	argv := c.Command("grader", "SYSTEM")
 	flags := map[string]string{}
 	for i := 0; i < len(argv)-1; i++ {
 		if strings.HasPrefix(argv[i], "--") {
@@ -38,14 +38,29 @@ func TestCommandDisablesTools(t *testing.T) {
 	if flags["--append-system-prompt"] != "SYSTEM" {
 		t.Error("system prompt must reach the CLI")
 	}
-	found := false
-	for _, a := range argv {
-		if a == "PROMPT" {
-			found = true
-		}
+	// The prompt goes to the CLI on stdin, so -p stands alone: a prompt
+	// that is an argument is capped at 128 KB by the kernel, and a
+	// captured course is longer.
+	if strings.HasPrefix(argv[2], "--") == false {
+		t.Errorf("-p is followed by %q; the prompt must not be an argument", argv[2])
 	}
-	if !found {
-		t.Error("prompt must reach the CLI")
+}
+
+// A captured course runs past 128 KB, the most the kernel allows one
+// argument; the prompt reaches the CLI whole on its stdin.
+func TestAPromptLargerThanAnArgumentReachesTheCLIOnStdin(t *testing.T) {
+	prompt := strings.Repeat("the audit cycle and the scope statement ", 5000)
+	if len(prompt) < 131072 {
+		t.Fatalf("test prompt is %d bytes, not past the kernel's argument limit", len(prompt))
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	out, err := run(ctx, []string{"cat"}, prompt, cliEnv(""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(out) != prompt {
+		t.Errorf("the child read %d of %d bytes", len(out), len(prompt))
 	}
 }
 
@@ -54,7 +69,7 @@ func TestCommandDisablesTools(t *testing.T) {
 func TestEveryRoleRunsOnTheBooksModel(t *testing.T) {
 	c := &ClaudeCLI{}
 	for _, role := range []string{"grader", "planner", "author", "something new"} {
-		argv := c.Command(role, "p", "s")
+		argv := c.Command(role, "s")
 		if got := argv[len(argv)-1]; got != BookModel {
 			t.Errorf("%s uses %q, want %s", role, got, BookModel)
 		}
@@ -63,7 +78,7 @@ func TestEveryRoleRunsOnTheBooksModel(t *testing.T) {
 		t.Errorf("status names %q", st.Model)
 	}
 	pinned := &ClaudeCLI{Model: "haiku"}
-	argv := pinned.Command("author", "p", "s")
+	argv := pinned.Command("author", "s")
 	if got := argv[len(argv)-1]; got != "haiku" {
 		t.Errorf("an explicit model must override the default, got %q", got)
 	}
@@ -125,7 +140,7 @@ func TestRunReturnsAtTheDeadlineDespiteAChildOnThePipe(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
 	defer cancel()
 	start := time.Now()
-	_, err := run(ctx, []string{"sh", "-c", "sleep 30 & exec sleep 30"}, cliEnv(""))
+	_, err := run(ctx, []string{"sh", "-c", "sleep 30 & exec sleep 30"}, "", cliEnv(""))
 	if err == nil {
 		t.Fatal("a killed call returned no error")
 	}
@@ -155,7 +170,7 @@ func TestCLICallsRunWithoutTheUpdaterInTheirOwnConfigDir(t *testing.T) {
 func TestRunKillsTheWholeProcessGroup(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
 	defer cancel()
-	_, _ = run(ctx, []string{"sh", "-c", "sleep 31.7 & exec sleep 31.7"}, cliEnv(""))
+	_, _ = run(ctx, []string{"sh", "-c", "sleep 31.7 & exec sleep 31.7"}, "", cliEnv(""))
 	time.Sleep(200 * time.Millisecond)
 	if out, _ := exec.Command("pgrep", "-f", "sleep 31.7").Output(); len(strings.TrimSpace(string(out))) > 0 {
 		exec.Command("pkill", "-f", "sleep 31.7").Run()
@@ -169,7 +184,7 @@ func TestRunKillsTheWholeProcessGroup(t *testing.T) {
 // caps the thinking budget; both can be turned from the environment.
 func TestCallsNameTheirEffortAndCapThinking(t *testing.T) {
 	c := &ClaudeCLI{}
-	argv := c.Command("author", "PROMPT", "SYSTEM")
+	argv := c.Command("author", "SYSTEM")
 	got := ""
 	for i := 0; i < len(argv)-1; i++ {
 		if argv[i] == "--effort" {
@@ -180,7 +195,7 @@ func TestCallsNameTheirEffortAndCapThinking(t *testing.T) {
 		t.Errorf("author effort = %q, want medium by default", got)
 	}
 	t.Setenv("CHIRON_CLI_EFFORT", "low")
-	argv = c.Command("author", "PROMPT", "SYSTEM")
+	argv = c.Command("author", "SYSTEM")
 	if !strings.Contains(strings.Join(argv, " "), "--effort low") {
 		t.Errorf("CHIRON_CLI_EFFORT not honoured: %v", argv)
 	}
@@ -200,7 +215,7 @@ func TestCallsNameTheirEffortAndCapThinking(t *testing.T) {
 // it and the flag is left out.
 func TestCallsKeepADebugFileUnderTheConfigDir(t *testing.T) {
 	c := &ClaudeCLI{ConfigDir: t.TempDir()}
-	argv := c.Command("author", "PROMPT", "SYSTEM")
+	argv := c.Command("author", "SYSTEM")
 	file := ""
 	for i := 0; i < len(argv)-1; i++ {
 		if argv[i] == "--debug-file" {
@@ -210,7 +225,7 @@ func TestCallsKeepADebugFileUnderTheConfigDir(t *testing.T) {
 	if !strings.HasPrefix(file, c.ConfigDir+"/debug/author-") || !strings.HasSuffix(file, ".log") {
 		t.Errorf("debug file = %q", file)
 	}
-	if strings.Contains(strings.Join((&ClaudeCLI{}).Command("author", "P", "S"), " "), "--debug-file") {
+	if strings.Contains(strings.Join((&ClaudeCLI{}).Command("author", "S"), " "), "--debug-file") {
 		t.Error("a debug file with no config dir to hold it")
 	}
 }

@@ -70,10 +70,13 @@ func (c *ClaudeCLI) Status() Status {
 }
 
 // Command builds the argv. Exported so the contract below can be tested without
-// spending a model call.
-func (c *ClaudeCLI) Command(role, prompt, system string) []string {
+// spending a model call. The prompt is not in it: it goes to the CLI on
+// stdin, because the kernel caps one argument at 128 KB and a prompt that
+// carries a captured course is longer (exec fails with "argument list too
+// long" and nothing is written).
+func (c *ClaudeCLI) Command(role, system string) []string {
 	argv := []string{
-		"claude", "-p", prompt,
+		"claude", "-p",
 		"--append-system-prompt", system,
 		"--output-format", "json",
 		// These roles are pure text generation. With the built-in tools
@@ -173,13 +176,14 @@ func (c *ClaudeCLI) Structured(role, system, user string, schema map[string]any,
 	for attempt := range 2 {
 		ctx, cancel := context.WithTimeout(context.Background(), timeout)
 		// The prompt carries learner and corpus text, and on the sprite some of
-		// it arrives from a client. It is passed as a single argv element to
-		// exec, never through a shell, so there is nothing to inject into: no
-		// word splitting, no globbing, no metacharacters. Building a command
-		// string and handing it to `sh -c` is what would make this dangerous.
-		argv := c.Command(role, prompt, system)
+		// it arrives from a client. It is written to the CLI's stdin, and the
+		// argv goes to exec directly, never through a shell, so there is
+		// nothing to inject into: no word splitting, no globbing, no
+		// metacharacters. Building a command string and handing it to `sh -c`
+		// is what would make this dangerous.
+		argv := c.Command(role, system)
 		started := time.Now()
-		stdout, err := run(ctx, argv, cliEnv(c.ConfigDir))
+		stdout, err := run(ctx, argv, prompt, cliEnv(c.ConfigDir))
 		cancel()
 		took := time.Since(started).Round(time.Second)
 
@@ -257,13 +261,15 @@ func cliEnv(configDir string) []string {
 	return env
 }
 
-// run executes one CLI call under ctx, in its own process group so the
-// deadline kills the CLI's children with it (an orphan otherwise keeps
-// the API call, and the output pipe, alive). WaitDelay then bounds how
-// long Wait sits on that pipe. Stderr is kept: on a timeout it is the
-// only record of what the CLI was doing (a 529 it kept retrying, say).
-func run(ctx context.Context, argv []string, env []string) ([]byte, error) {
+// run executes one CLI call under ctx with stdin on its standard input,
+// in its own process group so the deadline kills the CLI's children with
+// it (an orphan otherwise keeps the API call, and the output pipe,
+// alive). WaitDelay then bounds how long Wait sits on that pipe. Stderr
+// is kept: on a timeout it is the only record of what the CLI was doing
+// (a 529 it kept retrying, say).
+func run(ctx context.Context, argv []string, stdin string, env []string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
+	cmd.Stdin = strings.NewReader(stdin)
 	cmd.Env = env
 	cmd.WaitDelay = 15 * time.Second
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}

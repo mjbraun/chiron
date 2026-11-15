@@ -134,7 +134,7 @@ func TestBackendsFollowLatest(t *testing.T) {
 	if st := cli.Status(); st.Connected && st.Model != "claude-fable-9" {
 		t.Errorf("cli status names %q", st.Model)
 	}
-	argv := cli.Command("author", "p", "s")
+	argv := cli.Command("author", "s")
 	if got := argv[len(argv)-1]; got != "claude-fable-9" {
 		t.Errorf("cli command runs %q", got)
 	}

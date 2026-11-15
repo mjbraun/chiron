@@ -864,4 +864,9 @@ symptom, the cause, what to do. Add to it in the same commit as the fix.
   The cap is 400 KB now, room for a whole captured course, and
   `TestCaptureContextKeepsAWholeCapturedCourse` holds it. When a built
   primer or answer hedges that its source is incomplete, check the
-  capture's size against the clip before trusting the hedge.
+  capture's size against the clip before trusting the hedge. Lifting the
+  cap found the second wall: the sprite's model path is the `claude` CLI
+  and the prompt rode as one argument, which Linux caps at 128 KB, so a
+  140 KB capture failed at exec with "argument list too long". The
+  prompt goes to the CLI on stdin now (`run` in `llm/claudecli.go`);
+  `TestAPromptLargerThanAnArgumentReachesTheCLIOnStdin` holds it.
