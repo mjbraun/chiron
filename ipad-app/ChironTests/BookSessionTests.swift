@@ -611,6 +611,25 @@ final class BookSessionTests: XCTestCase {
         guard case .reading = u.screen else { return XCTFail("\(u.screen)") }
     }
 
+    /// Exporting a chapter fetches its text and hands it to the save
+    /// dialog; a fetch that fails says so on the page being read, where
+    /// the reader is, not on the shelf behind it.
+    func testExportingAChapterFetchesItsTextOrSaysWhyNot() async {
+        let s = session()
+        s.chapter = chapterPayload("u3", "Attention")
+        fake.onUnitText = { subject, unit in "## \(subject) \(unit)\n\nThe chapter's text.\n" }
+        await s.exportChapter()
+        XCTAssertEqual(s.chapterExport, "## ai u3\n\nThe chapter's text.\n", "the text, on its way to a file")
+        XCTAssertNil(s.chapterProblem)
+
+        s.chapterExport = nil
+        fake.onUnitText = { _, _ in throw URLError(.notConnectedToInternet) }
+        await s.exportChapter()
+        XCTAssertNil(s.chapterExport, "nothing to save")
+        XCTAssertEqual(s.chapterProblem?.hasPrefix("The chapter's text could not be fetched"), true,
+                       "a tap that comes to nothing says why: \(s.chapterProblem ?? "nil")")
+    }
+
     func testServerAwayIsAnErrorScreenAndTryAgainRecovers() async {
         let s = session()
         await s.open()

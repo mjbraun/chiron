@@ -181,6 +181,21 @@ final class BookSession: ObservableObject {
     @Published var chapterExport: String?
     @Published var chapterReplacing = false
     @Published var chapterOutcome: String?
+    /// Why an export came to nothing, said on the page being read.
+    @Published var chapterProblem: String?
+
+    /// The chapter's text fetched for the save dialog. A fetch that fails
+    /// says so here: the shelf's error line is behind the page.
+    func exportChapter() async {
+        guard let unit = chapter?.unit else { return }
+        do {
+            let text = try await service.unitText(subject: subjectID, unit: unit)
+            chapterProblem = nil
+            chapterExport = text
+        } catch {
+            chapterProblem = "The chapter's text could not be fetched: \(error.localizedDescription) Check the connection and try again."
+        }
+    }
     /// A built book's chapter is authored from its text; a reading's and a
     /// primer's text is the chapter. Only a text that is a file of its own
     /// can be exported and revised: not an imported book's, which is

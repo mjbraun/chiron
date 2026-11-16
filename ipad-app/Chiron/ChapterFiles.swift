@@ -12,11 +12,7 @@ struct ChapterMenu: View {
     var body: some View {
         Menu {
             Button {
-                Task {
-                    if let unit = session.chapter?.unit, let text = await library.chapterText(session.subjectID, unit: unit) {
-                        session.chapterExport = text
-                    }
-                }
+                Task { await session.exportChapter() }
             } label: {
                 Label("Export the chapter's text…", systemImage: "square.and.arrow.up")
             }
@@ -35,26 +31,46 @@ struct ChapterMenu: View {
 }
 
 /// The file dialogs the Chapter menu opens, on the reader's content view:
-/// a dialog hung on a toolbar item does not reliably show.
+/// a dialog hung on a toolbar item does not reliably show. Each dialog
+/// has a view of its own: of two file dialogs on one view only the last
+/// is presented, which left the export doing nothing.
 struct ChapterFiles: ViewModifier {
     @EnvironmentObject var library: Library
     @ObservedObject var session: BookSession
 
     func body(content: Content) -> some View {
         content
-            .fileExporter(isPresented: Binding(get: { session.chapterExport != nil }, set: { if !$0 { session.chapterExport = nil } }),
-                          document: MarkdownFile(text: session.chapterExport ?? ""), contentType: MarkdownFile.type,
-                          defaultFilename: "\(session.title) - \(session.chapter?.unit ?? "chapter")") { _ in }
-            .fileImporter(isPresented: $session.chapterReplacing, allowedContentTypes: [MarkdownFile.type, .plainText]) { result in
-                if case .success(let url) = result, let unit = session.chapter?.unit {
-                    let id = session.subjectID
-                    Task { library.session?.chapterOutcome = await library.replaceChapter(id, unit: unit, with: url) }
-                }
+            .background {
+                Color.clear
+                    .fileExporter(isPresented: Binding(get: { session.chapterExport != nil }, set: { if !$0 { session.chapterExport = nil } }),
+                                  document: MarkdownFile(text: session.chapterExport ?? ""), contentType: MarkdownFile.type,
+                                  defaultFilename: "\(session.title) - \(session.chapter?.unit ?? "chapter")") { result in
+                        if case .failure(let error) = result {
+                            session.chapterProblem = "The chapter's text could not be saved: \(error.localizedDescription)"
+                        }
+                    }
+            }
+            .background {
+                Color.clear
+                    .fileImporter(isPresented: $session.chapterReplacing, allowedContentTypes: [MarkdownFile.type, .plainText]) { result in
+                        if case .success(let url) = result, let unit = session.chapter?.unit {
+                            let id = session.subjectID
+                            Task { library.session?.chapterOutcome = await library.replaceChapter(id, unit: unit, with: url) }
+                        }
+                    }
             }
             .alert("Replaced", isPresented: Binding(get: { session.chapterOutcome != nil }, set: { if !$0 { session.chapterOutcome = nil } })) {
                 Button("OK") { session.chapterOutcome = nil }
             } message: {
                 Text(session.chapterOutcome ?? "")
+            }
+            .background {
+                Color.clear
+                    .alert("Not exported", isPresented: Binding(get: { session.chapterProblem != nil }, set: { if !$0 { session.chapterProblem = nil } })) {
+                        Button("OK") { session.chapterProblem = nil }
+                    } message: {
+                        Text(session.chapterProblem ?? "")
+                    }
             }
     }
 }

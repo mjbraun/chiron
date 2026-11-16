@@ -553,6 +553,8 @@ enum AppCommands {
             out["authoring_stage"] = s.authoringStage ?? ""
             out["contents"] = s.contentsShown
             out["about"] = s.about != nil
+            out["chapter_export"] = s.chapterExport != nil
+            out["chapter_problem"] = s.chapterProblem ?? ""
             out["written_by"] = s.chapter?.provenance.models ?? []
             out["chrome_hidden"] = s.chromeHidden
             out["tool"] = s.tool.rawValue

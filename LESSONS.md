@@ -196,6 +196,18 @@ symptom, the cause, what to do. Add to it in the same commit as the fix.
 - **Confirmation dialogs on iPad have no cancel button (2026-09-03).**
   They are popovers; a UI test dismisses with `PopoverDismissRegion`.
 
+- **"Export the chapter's text" did nothing (2026-11-16).** Two ways to
+  nothing, neither seen on a device before the reader found them. The
+  fetch's error went to `shelfError`, which only the shelf shows, so a
+  server out of reach was silent on the page. And `.fileExporter` and
+  `.fileImporter` sat on one view: of two file dialogs on a view SwiftUI
+  presents only the last, so the exporter's binding went true and no
+  dialog came. Each dialog now hangs on a background view of its own,
+  the fetch is `BookSession.exportChapter` and its failure is an alert
+  on the page; the harness says `chapter_export` and `chapter_problem`.
+  Written on the sprite, where nothing of the app compiles: which of the
+  two bit on the day is not known.
+
 - **"Ask again" did nothing (2026-11-05).** Three review runs were
   deleted on the server (`chiron write unrun`) while the iPad had the
   piece open and still showed the newest of them. An answer to a run
