@@ -110,6 +110,8 @@ final class PrimerTests: XCTestCase {
         // Only the note tool appears for primers, and the squeeze cycle knows it.
         s.tool = .ask
         s.cycleTool()
+        XCTAssertEqual(s.tool, .comment, "the comment tool follows the ask tool on every kind of text")
+        s.cycleTool()
         XCTAssertEqual(s.tool, .note)
         s.cycleTool()
         XCTAssertEqual(s.tool, .capture)
