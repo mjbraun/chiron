@@ -138,6 +138,9 @@ final class BookSession: ObservableObject {
     /// highlighter and ask tools select runs of text.
     enum Tool: String, CaseIterable {
         case none, pen, highlighter, ask, eraser
+        /// A remark on a passage for another reader: the ask tool's card
+        /// with no tutor behind it.
+        case comment
         /// Primers only: a margin note that extends the document.
         case note
         /// A passage of this book into a capture: a summary, a primer or a
@@ -212,7 +215,7 @@ final class BookSession: ObservableObject {
     /// Squeeze on a Pencil: the next tool on the palette, round and round;
     /// with nothing up, the pen. Putting a tool down is a tap on it.
     func cycleTool() {
-        let order: [Tool] = isPrimer ? [.pen, .highlighter, .ask, .note, .capture, .eraser] : [.pen, .highlighter, .ask, .capture, .eraser]
+        let order: [Tool] = isPrimer ? [.pen, .highlighter, .ask, .comment, .note, .capture, .eraser] : [.pen, .highlighter, .ask, .comment, .capture, .eraser]
         guard let i = order.firstIndex(of: tool) else { tool = .pen; return }
         tool = order[(i + 1) % order.count]
     }
@@ -768,12 +771,12 @@ final class BookSession: ObservableObject {
         // The same run marked the same way twice is one mark: a question
         // reopens rather than stacking a second badge on the passage.
         if let existing = marks.first(where: { $0.kind == kind && $0.start == start && $0.end == end }) {
-            if kind == .question || kind == .note { asking = Asking(mark: existing) }
+            if kind != .highlight { asking = Asking(mark: existing) }
             return existing
         }
         let mark = Mark(id: UUID().uuidString, kind: kind, start: start, end: end, text: text)
         marks.append(mark)
-        if kind == .question || kind == .note { asking = Asking(mark: mark) }
+        if kind != .highlight { asking = Asking(mark: mark) }
         remember(.mark(mark.id))
         persistMarks()
         return mark
@@ -834,7 +837,7 @@ final class BookSession: ObservableObject {
         asking = nil
         // The tool goes down with the card: leaving it up turns the next
         // drag, which the reader means as a scroll, into another highlight.
-        if tool == .ask || tool == .note { tool = .none }
+        if tool == .ask || tool == .note || tool == .comment { tool = .none }
     }
 
     /// The reader thinks an item, its reference answer or its grading is
@@ -901,6 +904,29 @@ final class BookSession: ObservableObject {
         persistMarks()
     }
 
+    /// A comment on the passage in hand, for another reader: kept on the
+    /// mark as written, a question included, and nobody is asked. More
+    /// said on the same passage follows the first remark.
+    func comment(_ text: String) {
+        guard var a = asking, a.mark.kind == .comment else { return }
+        let c = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !c.isEmpty else { return }
+        if a.mark.question == nil {
+            a.mark.question = c
+        } else {
+            a.mark.thread = (a.mark.thread ?? []) + [QA(question: c)]
+        }
+        asking = a
+        if let i = marks.firstIndex(where: { $0.id == a.mark.id }) { marks[i] = a.mark }
+        persistMarks()
+    }
+
+    /// The chapter's comments as a text to send to another reader; nil
+    /// while there are none.
+    var commentsMarkdown: String? {
+        Mark.commentsMarkdown(marks, title: title, chapter: chapter?.title ?? "")
+    }
+
     /// The record of the open chapter's writing; nil when nobody wrote it.
     var chapterProvenance: Provenance? {
         guard let ch = chapter, !ch.provenance.isEmpty else { return nil }
@@ -919,7 +945,7 @@ final class BookSession: ObservableObject {
     func deleteAsking() {
         guard let a = asking else { return }
         removeMark(a.mark.id)
-        if tool == .ask || tool == .note { tool = .none }
+        if tool == .ask || tool == .note || tool == .comment { tool = .none }
     }
 
     /// A margin note on a primer: the passage and the note go to the

@@ -235,6 +235,26 @@ if (para.childNodes.length !== 4 || para.childNodes[1].className !== "katex") re
 // rest; the web view fills the screen, so landscape's height is
 // upright's width. Checked on the 13-inch iPad at the default size.
 const css = readFileSync(join(res, "book.css"), "utf8");
+
+// A comment for another reader is told from a question at a glance: a
+// colour of its own on the run, and "!" where a question carries "?".
+{
+  const run = /mark\.mark-comment\s*{([^}]*)}/.exec(css);
+  const badge = /mark\.mark-comment\[data-last="1"\]::after\s*{([^}]*)}/.exec(css);
+  const asked = /mark\.mark-question\s*{([^}]*)}/.exec(css);
+  if (!run || !/background:/.test(run[1]) || (asked && run[1].trim() === asked[1].trim())) {
+    console.error("FAIL: a comment's run has a colour of its own");
+    process.exit(1);
+  }
+  if (!badge || !/content:\s*"!"/.test(badge[1])) {
+    console.error('FAIL: a comment carries a "!" badge on its last segment');
+    process.exit(1);
+  }
+  if (!/\.detached-mark\.mark-comment\s*{[^}]*background:/.test(css)) {
+    console.error("FAIL: a detached comment keeps its colour at the chapter's top");
+    process.exit(1);
+  }
+}
 const chapterRule = (block) => {
   const m = /#chapter\s*{([^}]*)/.exec(block);
   return m ? m[1] : "";

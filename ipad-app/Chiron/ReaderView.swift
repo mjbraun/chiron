@@ -322,7 +322,7 @@ struct ReaderView: UIViewRepresentable {
                 canvas.isScrollEnabled = true
                 selector.isEnabled = false
                 web?.scrollView.panGestureRecognizer.allowedTouchTypes = pageTouches
-            case .highlighter, .ask, .note, .capture:
+            case .highlighter, .ask, .comment, .note, .capture:
                 canvas.isUserInteractionEnabled = false
                 canvas.isScrollEnabled = false
                 selector.isEnabled = true
@@ -345,7 +345,7 @@ struct ReaderView: UIViewRepresentable {
         /// The ink tools have no use for a selection.
         static func takesSelection(_ tool: BookSession.Tool, selection: String) -> Bool {
             switch tool {
-            case .highlighter, .ask, .note, .capture:
+            case .highlighter, .ask, .comment, .note, .capture:
                 return !selection.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             case .none, .pen, .eraser:
                 return false
@@ -495,17 +495,22 @@ struct ReaderView: UIViewRepresentable {
                 guard let self, let r = result as? [String: Any],
                       let start = r["start"] as? Int, let end = r["end"] as? Int, let text = r["text"] as? String else { return }
                 Task { @MainActor in
-                    let kind: Mark.Kind
-                    switch self.session.tool {
-                    case .capture:
+                    if self.session.tool == .capture {
                         self.session.capturePassage(text)
                         return
-                    case .ask: kind = .question
-                    case .note: kind = .note
-                    default: kind = .highlight
                     }
-                    self.session.addMark(kind: kind, start: start, end: end, text: text)
+                    self.session.addMark(kind: Coordinator.markKind(for: self.session.tool), start: start, end: end, text: text)
                 }
+            }
+        }
+
+        /// The mark a selecting tool's run becomes.
+        static func markKind(for tool: BookSession.Tool) -> Mark.Kind {
+            switch tool {
+            case .ask: return .question
+            case .comment: return .comment
+            case .note: return .note
+            default: return .highlight
             }
         }
 

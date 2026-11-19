@@ -273,6 +273,15 @@ struct BookView: View {
                     if session.chapterIsText, session.chapter != nil {
                         ChapterMenu(session: session)
                     }
+                    // The comments made on this chapter, out to whoever
+                    // is to answer them: shown once there is one.
+                    if let comments = session.commentsMarkdown {
+                        ShareLink(item: comments, subject: Text("Comments on \(session.title)")) {
+                            Label("Share comments", systemImage: "exclamationmark.bubble")
+                        }
+                        .accessibilityLabel("Share comments")
+                        .barHelp("Share the comments on this chapter, each under its passage")
+                    }
                     RequestButton()
                     ShellButton()
                 }

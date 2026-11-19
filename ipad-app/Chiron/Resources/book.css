@@ -170,6 +170,19 @@ mark.mark-question[data-last="1"]::after {
   background: rgba(10, 132, 255, 0.9);
   vertical-align: 0.25em;
 }
+/* a comment for another reader: orange, with "!" where a question has "?" */
+mark.mark-comment { background: rgba(255, 149, 0, 0.2); box-shadow: 0 2px 0 rgba(255, 149, 0, 0.65); }
+mark.mark-comment[data-last="1"]::after {
+  content: "!";
+  display: inline-block;
+  margin-left: 0.25em;
+  padding: 0 0.5em;
+  border-radius: 999px;
+  font: 700 0.7em/1.5 "Source Sans 3", -apple-system, sans-serif;
+  color: var(--paper);
+  background: rgba(255, 149, 0, 0.95);
+  vertical-align: 0.25em;
+}
 @media (prefers-color-scheme: dark) {
   mark.mark-highlight { background: rgba(255, 214, 10, 0.30); }
 }
@@ -193,3 +206,4 @@ aside.detached { margin: 0 0 1.5em; padding: 0.8em 1em; border-left: 3px solid r
 aside.detached .detached-title { margin: 0 0 0.5em; font-size: 0.85em; color: var(--muted, #6b6b6b); font-style: italic; }
 aside.detached .detached-mark { display: block; width: 100%; text-align: left; margin: 0.25em 0; padding: 0.35em 0.6em; border: 0; border-radius: 4px; font: inherit; color: inherit; background: rgba(10, 132, 255, 0.12); cursor: pointer; }
 aside.detached .detached-mark.mark-highlight { background: rgba(255, 214, 10, 0.3); }
+aside.detached .detached-mark.mark-comment { background: rgba(255, 149, 0, 0.2); }

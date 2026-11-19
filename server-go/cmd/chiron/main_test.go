@@ -69,6 +69,16 @@ func (f *fake) serve(w http.ResponseWriter, r *http.Request) {
 			"unit": "u1", "title": "Why?",
 			"html": "<h2>Why</h2><p>Because <em>tokens</em> &amp; weights.</p><ul><li>one</li><li>two</li></ul>",
 		}})
+	case r.URL.Path == "/annotations/ai/u1":
+		json.NewEncoder(w).Encode(map[string]any{"version": 3, "marks": []map[string]any{
+			{"id": "b", "kind": "comment", "start": 90, "end": 120, "text": "a second passage\nover two lines", "question": "Too strong a claim.",
+				"thread": []map[string]any{{"question": "What is the evidence?"}}},
+			{"id": "h", "kind": "highlight", "start": 1, "end": 3, "text": "lit"},
+			{"id": "q", "kind": "question", "start": 30, "end": 40, "text": "asked passage", "question": "What is this?", "answer": "A thing."},
+			{"id": "d", "kind": "comment", "start": 0, "end": 4, "text": "cut words", "detached": true, "question": "Was this removed on purpose?"},
+			{"id": "a", "kind": "comment", "start": 5, "end": 20, "text": "the first passage", "question": "Typo in the name."},
+			{"id": "e", "kind": "comment", "start": 50, "end": 60, "text": "nothing said"},
+		}})
 	case r.URL.Path == "/teach/jobs" && r.URL.Query().Get("slug") == "building":
 		f.polls++
 		stage := "authoring"
@@ -272,5 +282,54 @@ func TestAPrimerCanBeDeletedFromTheShell(t *testing.T) {
 	}
 	if !strings.Contains(out, "deleted") {
 		t.Errorf("printed %q", out)
+	}
+}
+
+// The comments Matt left on a text come out as Markdown for whoever is to
+// answer them: each passage quoted, in the order of the page, with what he
+// said under it. Highlights and questions he asked the tutor stay behind.
+func TestCommentsPrintsWhatWasSaidUnderEachPassage(t *testing.T) {
+	f, c := newFake(t)
+	out, err := run(c, "comments", []string{"ai", "-unit", "u1"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f.last.path != "/annotations/ai/u1" {
+		t.Fatalf("path = %s", f.last.path)
+	}
+	want := `# Comments on Why?
+
+> the first passage
+
+Typo in the name.
+
+> a second passage
+> over two lines
+
+Too strong a claim.
+
+What is the evidence?
+
+> cut words
+
+(This passage is no longer in the text.)
+
+Was this removed on purpose?
+`
+	if out != want {
+		t.Fatalf("comments:\n%s\nwant:\n%s", out, want)
+	}
+}
+
+// A text nobody has marked, or one with no comment among its marks, says
+// so in a line rather than failing: there is nothing to answer.
+func TestCommentsOnATextWithNoneSaysSo(t *testing.T) {
+	_, c := newFake(t)
+	out, err := run(c, "comments", []string{"primer-why"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out != "No comments on Why? (primer-why, u1).\n" {
+		t.Fatalf("out = %q", out)
 	}
 }

@@ -88,6 +88,12 @@ You are on the machine that serves the book. Facts that matter:
   `DELETE /subjects/{id}` removes its corpus and state for good, the
   shelf row says `built`, the app's shelf menu and `chiron delete` use
   it. A book the server is configured with refuses (409).
+- A comment is a mark of kind `comment`, made with the palette's "!"
+  tool: the ask card with no tutor behind it, the reader's remarks kept
+  as written for another reader (the first in the mark's `question`, the
+  rest its `thread`). They leave by the reader's "Share comments" button
+  and by `chiron comments ID`, the same Markdown from both
+  (`Mark.commentsMarkdown`, `comments` in `cmd/chiron`).
 - Plans and status: `IPAD-PLAN.md`, `SPRITE-DEV-PLAN.md`. Open material
   the book builder may adapt, with licences and fetch recipes, and the
   design for building from it: `OPEN-SOURCES.md`.

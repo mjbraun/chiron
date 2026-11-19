@@ -17,11 +17,12 @@ final class ToolTests: XCTestCase {
         s.cycleTool(); XCTAssertEqual(s.tool, .pen)
         s.cycleTool(); XCTAssertEqual(s.tool, .highlighter)
         s.cycleTool(); XCTAssertEqual(s.tool, .ask)
+        s.cycleTool(); XCTAssertEqual(s.tool, .comment)
         s.cycleTool(); XCTAssertEqual(s.tool, .capture, "a book has no note tool")
         s.cycleTool(); XCTAssertEqual(s.tool, .eraser)
         s.cycleTool(); XCTAssertEqual(s.tool, .pen, "round again, never to nothing")
         s.kind = "primer"
-        s.tool = .ask
+        s.tool = .comment
         s.cycleTool(); XCTAssertEqual(s.tool, .note)
         s.cycleTool(); XCTAssertEqual(s.tool, .capture)
     }
@@ -105,8 +106,20 @@ final class ToolTests: XCTestCase {
     /// Ink needs a Pencil: a phone's palette has no pen and no eraser; the
     /// iPad's keeps the pen first and the eraser last.
     func testAPhoneHasNoInkTools() {
-        XCTAssertEqual(Palette.tools(primer: false, inkable: false).map(\.0), [.highlighter, .ask, .capture])
-        XCTAssertEqual(Palette.tools(primer: true, inkable: false).map(\.0), [.highlighter, .ask, .note, .capture])
-        XCTAssertEqual(Palette.tools(primer: false, inkable: true).map(\.0), [.pen, .highlighter, .ask, .capture, .eraser])
+        XCTAssertEqual(Palette.tools(primer: false, inkable: false).map(\.0), [.highlighter, .ask, .comment, .capture])
+        XCTAssertEqual(Palette.tools(primer: true, inkable: false).map(\.0), [.highlighter, .ask, .comment, .note, .capture])
+        XCTAssertEqual(Palette.tools(primer: false, inkable: true).map(\.0), [.pen, .highlighter, .ask, .comment, .capture, .eraser])
+    }
+
+    /// The comment tool sits beside the ask tool, under a bubble of its
+    /// own, and its drag selects a run as theirs do.
+    func testTheCommentToolIsOnThePaletteAndSelects() {
+        let row = Palette.tools(primer: false, inkable: true).first { $0.0 == .comment }
+        XCTAssertEqual(row?.1, "exclamationmark.bubble")
+        XCTAssertTrue(ReaderView.Coordinator.takesSelection(.comment, selection: "some words"))
+        XCTAssertEqual(ReaderView.Coordinator.markKind(for: .comment), .comment)
+        XCTAssertEqual(ReaderView.Coordinator.markKind(for: .ask), .question)
+        XCTAssertEqual(ReaderView.Coordinator.markKind(for: .note), .note)
+        XCTAssertEqual(ReaderView.Coordinator.markKind(for: .highlighter), .highlight)
     }
 }

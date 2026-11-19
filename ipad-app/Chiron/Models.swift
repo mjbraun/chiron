@@ -861,6 +861,9 @@ struct Mark: Codable, Identifiable, Equatable {
         /// A primer's margin note: the passage, the note, and the heading
         /// of the section it added.
         case note
+        /// The reader's remark on a passage for another reader to answer:
+        /// kept as written, never sent to the tutor.
+        case comment
     }
     let id: String
     let kind: Kind
@@ -884,6 +887,35 @@ struct Mark: Codable, Identifiable, Equatable {
         if let q = question, let a = answer { turns.append(QA(question: q, answer: a, generated: generated)) }
         for t in thread ?? [] where t.answer != nil { turns.append(t) }
         return turns
+    }
+
+    /// What the reader said on a comment's passage, oldest first: the
+    /// first remark is kept where a question would be and the rest follow
+    /// as its thread, so the server keeps and merges them as it does any
+    /// mark's.
+    var comments: [String] {
+        guard kind == .comment else { return [] }
+        return ([question].compactMap { $0 } + (thread ?? []).map(\.question)).filter { !$0.isEmpty }
+    }
+
+    /// The comments among `marks` as a Markdown text for another reader:
+    /// each passage quoted, in the order of the page, with the remarks on
+    /// it beneath. Passages a revised copy dropped come last, said to be
+    /// gone. Nil when there is no comment to send.
+    static func commentsMarkdown(_ marks: [Mark], title: String, chapter: String) -> String? {
+        let said = marks.filter { !$0.comments.isEmpty }
+        guard !said.isEmpty else { return nil }
+        let placed = said.filter { $0.detached != true }.sorted { ($0.start, $0.end) < ($1.start, $1.end) }
+        let gone = said.filter { $0.detached == true }
+        var out = ["# Comments on \(title)", ""]
+        if !chapter.isEmpty && chapter != title { out += ["## \(chapter)", ""] }
+        for m in placed + gone {
+            out += m.text.components(separatedBy: .newlines).map { $0.isEmpty ? ">" : "> \($0)" }
+            out.append("")
+            if m.detached == true { out += ["(This passage is no longer in the text.)", ""] }
+            for c in m.comments { out += [c, ""] }
+        }
+        return out.joined(separator: "\n")
     }
 }
 

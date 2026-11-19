@@ -1376,6 +1376,91 @@ final class AskThreadTests: XCTestCase {
         return s
     }
 
+    /// A comment is the reader's remark on a passage for whoever reads the
+    /// marks next: it is kept on the mark as written and the tutor is not
+    /// asked, even when the remark is a question. More can be said on the
+    /// same passage, and the card's close and bin act as a question's do.
+    func testACommentIsKeptOnItsPassageAndTheTutorIsNotAsked() async throws {
+        let fake = FakeService()
+        var asked = 0
+        fake.onAsk = { _, _, _ in asked += 1; return AskResponse(unit: "u1", answerMd: "an answer") }
+        let s = session(fake)
+        s.tool = .comment
+        let mark = s.addMark(kind: .comment, start: 0, end: 22, text: "predict the next token")
+        XCTAssertEqual(s.asking?.mark.id, mark.id, "the card opens for the comment")
+        s.comment("  Is this the right framing for section 2?  ")
+        XCTAssertEqual(s.asking?.mark.question, "Is this the right framing for section 2?")
+        XCTAssertNil(s.asking?.mark.answer)
+        XCTAssertEqual(s.asking?.busy, false)
+        s.comment("Cite the source here.")
+        s.comment("   ")
+        XCTAssertEqual(s.marks.first?.comments, ["Is this the right framing for section 2?", "Cite the source here."])
+        XCTAssertEqual(asked, 0, "a comment is for another reader, not the tutor")
+
+        s.closeAsking()
+        XCTAssertEqual(s.tool, .none, "the comment tool goes down with its card")
+        XCTAssertEqual(s.marks.count, 1, "closing keeps the comment")
+        await s.openMark(mark.id)
+        XCTAssertEqual(s.asking?.mark.comments.count, 2, "a tap on the badge opens it again")
+
+        // A card closed with nothing written leaves no mark; the eraser
+        // does not rub a comment out; the bin removes it.
+        s.addMark(kind: .comment, start: 30, end: 40, text: "next token")
+        s.closeAsking()
+        XCTAssertEqual(s.marks.count, 1)
+        s.erase(markID: mark.id)
+        XCTAssertEqual(s.marks.count, 1)
+        await s.openMark(mark.id)
+        s.deleteAsking()
+        XCTAssertTrue(s.marks.isEmpty)
+    }
+
+    /// The comments on a chapter go out as one Markdown text another
+    /// reader can answer: each passage quoted, in the order of the page,
+    /// with what was said about it under the quote. Highlights and
+    /// questions asked of the tutor stay behind.
+    func testCommentsGoOutAsMarkdownInPageOrder() {
+        var late = Mark(id: "b", kind: .comment, start: 90, end: 120, text: "a second passage\nover two lines")
+        late.question = "Too strong a claim."
+        late.thread = [QA(question: "What is the evidence?")]
+        var early = Mark(id: "a", kind: .comment, start: 5, end: 20, text: "the first passage")
+        early.question = "Typo in the name."
+        var gone = Mark(id: "d", kind: .comment, start: 0, end: 4, text: "cut words")
+        gone.detached = true
+        gone.question = "Was this removed on purpose?"
+        var asked = Mark(id: "q", kind: .question, start: 30, end: 40, text: "asked passage")
+        asked.question = "What is this?"
+        asked.answer = "A thing."
+        let marks = [late, Mark(id: "h", kind: .highlight, start: 1, end: 3, text: "lit"), asked, gone, early,
+                     Mark(id: "e", kind: .comment, start: 50, end: 60, text: "nothing said")]
+        XCTAssertEqual(Mark.commentsMarkdown(marks, title: "Bare Metal", chapter: "Part 1"), """
+        # Comments on Bare Metal
+
+        ## Part 1
+
+        > the first passage
+
+        Typo in the name.
+
+        > a second passage
+        > over two lines
+
+        Too strong a claim.
+
+        What is the evidence?
+
+        > cut words
+
+        (This passage is no longer in the text.)
+
+        Was this removed on purpose?
+
+        """)
+        XCTAssertEqual(Mark.commentsMarkdown(marks, title: "Bare Metal", chapter: "Bare Metal").components(separatedBy: "\n").prefix(3),
+                       ["# Comments on Bare Metal", "", "> the first passage"], "a text of one chapter is not named twice")
+        XCTAssertNil(Mark.commentsMarkdown([asked], title: "Bare Metal", chapter: "Part 1"), "nothing to send without a comment")
+    }
+
     func testAFollowUpCarriesTheThreadAndCloseKeepsTheMark() async throws {
         let fake = FakeService()
         var n = 0

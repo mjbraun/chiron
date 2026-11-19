@@ -1,8 +1,9 @@
 import SwiftUI
 
 /// The reader's tools, on the page's trailing edge: pen and eraser for ink,
-/// the highlighter for runs of text, and the ask tool, which highlights a
-/// run and opens the card for a question. Tapping the active tool puts it
+/// the highlighter for runs of text, the ask tool, which highlights a
+/// run and opens the card for a question, and the comment tool, whose
+/// card keeps a remark for another reader. Tapping the active tool puts it
 /// down. The Pencil Pro's squeeze and double-tap do what Settings says
 /// they do, with "show the palette" read as "next tool".
 struct Palette: View {
@@ -26,6 +27,7 @@ struct Palette: View {
         if inkable { list.append((.pen, "pencil.tip", "Pen")) }
         list.append((.highlighter, "highlighter", "Highlighter"))
         list.append((.ask, "questionmark.bubble", "Ask about a passage"))
+        list.append((.comment, "exclamationmark.bubble", "Comment on a passage, for another reader"))
         if primer {
             list.append((.note, "note.text.badge.plus", "Margin note: extend the primer"))
         }

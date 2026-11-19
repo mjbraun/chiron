@@ -6,6 +6,9 @@ import SwiftUI
 /// answer read. Closing keeps the highlight and its badge on the page;
 /// the bin removes the question with its highlight. On a primer the same
 /// card carries a margin note, whose answer is a new section on the page.
+/// A comment's card is the same box with nobody behind it: what is
+/// written is kept on the passage for another reader, and more can be
+/// added under it.
 struct AskCard: View {
     @EnvironmentObject var session: BookSession
     /// In a sheet (compact width) the card fills it and the sheet is the
@@ -17,6 +20,9 @@ struct AskCard: View {
 
     private var asking: BookSession.Asking? { session.asking }
     private var isNote: Bool { asking?.mark.kind == .note }
+    private var isComment: Bool { asking?.mark.kind == .comment }
+    /// What the bin and its dialog call the thing in the card.
+    private var noun: String { isNote ? "note" : isComment ? "comment" : "question" }
     private var answered: Bool { asking?.mark.answer != nil }
 
     var body: some View {
@@ -39,16 +45,18 @@ struct AskCard: View {
                     }
                     .buttonStyle(.borderless)
                     .accessibilityLabel("Delete")
-                    .accessibilityHint(isNote ? "Removes the note; the section it added stays" : "Removes the question and its highlight")
-                    .help(isNote ? "Delete the note; the section it added stays" : "Delete the question and its highlight")
-                    .confirmationDialog(isNote ? "Delete this note?" : "Delete this question?",
+                    .accessibilityHint(isNote ? "Removes the note; the section it added stays" : "Removes the \(noun) and its highlight")
+                    .help(isNote ? "Delete the note; the section it added stays" : "Delete the \(noun) and its highlight")
+                    .confirmationDialog("Delete this \(noun)?",
                                         isPresented: $confirmingDelete, titleVisibility: .visible) {
-                        Button(isNote ? "Delete the note" : "Delete the question and its highlight", role: .destructive) {
+                        Button(isNote ? "Delete the note" : "Delete the \(noun) and its highlight", role: .destructive) {
                             session.deleteAsking()
                         }
                         Button("Keep it", role: .cancel) {}
                     } message: {
-                        Text(isNote ? "The section it added to the primer stays." : "The exchange with the tutor goes with it.")
+                        Text(isNote ? "The section it added to the primer stays."
+                             : isComment ? "Everything written on this passage goes with it."
+                             : "The exchange with the tutor goes with it.")
                     }
                 }
                 Button {
@@ -108,13 +116,17 @@ struct AskCard: View {
                         .foregroundStyle(.red)
                     Button("Try again") { Task { await retry(a) } }
                         .buttonStyle(.bordered)
+                } else if isComment {
+                    // More to say on the same passage joins the comment.
+                    askField(placeholder: "Add to this comment", label: "Add")
                 } else if answered && !isNote {
                     // Keep chatting: the next question joins the thread.
                     askField(placeholder: "Ask more about this", label: "Ask")
                 }
             } else {
-                askField(placeholder: isNote ? "Your note on this passage" : "Your question about this passage",
-                         label: isNote ? "Add to the primer" : "Ask")
+                askField(placeholder: isNote ? "Your note on this passage"
+                         : isComment ? "Your comment or question, for another reader" : "Your question about this passage",
+                         label: isNote ? "Add to the primer" : isComment ? "Comment" : "Ask")
             }
         }
         .padding(18)
@@ -190,7 +202,7 @@ struct AskCard: View {
     }
 
     private func send(_ q: String) async {
-        if isNote { await session.extend(q) } else { await session.ask(q) }
+        if isNote { await session.extend(q) } else if isComment { session.comment(q) } else { await session.ask(q) }
     }
 
     /// The question that failed is the last one in hand.

@@ -21,6 +21,9 @@ chiron delete ID                      take a primer, or a book built here, off t
 chiron status ID                      plan, job, or shelf row as JSON
 chiron wait ID [-timeout D]           until ready or failed; prints the row
 chiron read ID [-unit U]              the text of a primer or a book unit
+chiron comments ID [-unit U]          the comments Matt left on it for another
+                                      reader (the app's "!" tool), each under
+                                      the passage it is about, as markdown
 chiron teach -title T -brief-file F [-slug S] [-source NAME ...] [-plan-only]
                                       a book from a brief; -source names an
                                       open text to build from (repeat for

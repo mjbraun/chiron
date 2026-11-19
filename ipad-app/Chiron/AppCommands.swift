@@ -365,7 +365,7 @@ enum AppCommands {
             session.toggleChrome()
         case "tool":
             guard let name = args["tool"] as? String, let t = BookSession.Tool(rawValue: name) else {
-                throw Failure.badArguments("tool must be none | pen | highlighter | ask | note | capture | eraser")
+                throw Failure.badArguments("tool must be none | pen | highlighter | ask | comment | note | capture | eraser")
             }
             session.tool = t
         case "pen":
@@ -381,6 +381,13 @@ enum AppCommands {
             guard let text = args["text"] as? String else { throw Failure.badArguments("mark needs text") }
             let kind: Mark.Kind = (args["kind"] as? String) == "question" ? .question : .highlight
             await session.mark(text: text, kind: kind)
+        case "comment":
+            guard let text = args["text"] as? String, let c = args["comment"] as? String else {
+                throw Failure.badArguments("comment needs text and comment")
+            }
+            if await session.mark(text: text, kind: .comment) != nil {
+                session.comment(c)
+            }
         case "ask":
             guard let text = args["text"] as? String, let q = args["question"] as? String else {
                 throw Failure.badArguments("ask needs text and question")
@@ -580,7 +587,7 @@ enum AppCommands {
             out["canvas_frame"] = ReaderView.Coordinator.probe?.canvasFrame ?? ""
             #endif
             out["flagged"] = Array(s.flagged).sorted()
-            out["marks"] = s.marks.map { ["id": $0.id, "kind": $0.kind.rawValue, "text": $0.text, "answered": $0.answer != nil, "turns": $0.history.count, "detached": $0.detached ?? false] }
+            out["marks"] = s.marks.map { ["id": $0.id, "kind": $0.kind.rawValue, "text": $0.text, "answered": $0.answer != nil, "turns": $0.history.count, "detached": $0.detached ?? false, "comments": $0.comments] }
             if let a = s.asking {
                 out["asking"] = ["question": a.mark.question ?? "", "busy": a.busy, "answered": a.mark.answer != nil, "error": a.error ?? "", "turns": a.mark.history.count]
             }

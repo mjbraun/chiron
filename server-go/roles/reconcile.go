@@ -111,9 +111,11 @@ func mergeMark(chain llm.Chain, x, y mark) (mark, error) {
 	if len(ot) == 0 || threadContains(bt, ot) {
 		return base, nil
 	}
-	if chain == nil {
-		// No tutor: the base keeps its thread and the other's extra turns
-		// follow it, so nothing is lost even if the order is imperfect.
+	if chain == nil || base.str("kind") == "comment" {
+		// No tutor, or a comment, which is the reader's own words for
+		// another reader and not the tutor's to rewrite: the base keeps
+		// its thread and the other's extra turns follow it, so nothing
+		// is lost even if the order is imperfect.
 		merged := append([]map[string]any{}, bt...)
 		for _, t := range ot {
 			if !turnIn(bt, t) {

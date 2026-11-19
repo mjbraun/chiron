@@ -19,6 +19,7 @@ import (
 	"net/http"
 	"os"
 	"regexp"
+	"sort"
 	"strings"
 	"time"
 
@@ -40,6 +41,8 @@ const usage = `usage:
   chiron status ID                     a draft's plan, a book job, or the shelf row
   chiron wait ID [-timeout D]          until ID is ready or failed; prints the row
   chiron read ID [-unit U]             the text of a primer, or of a book's unit
+  chiron comments ID [-unit U]         the comments the reader left on it for another
+                                       reader, each under its passage, as markdown
   chiron page URL                      read a page on the web here: its article goes
                                        on the shelf, to highlight and ask about
   chiron follow URL                    follow a blog by its Atom or RSS feed; its
@@ -49,7 +52,7 @@ const usage = `usage:
                                        a book from a brief; -source names the open
                                        text to start from (first) and to interleave
 ` + writeUsage + `
-Replies are JSON except shelf (a table) and read (text). Exit 1 on failure.
+Replies are JSON except shelf (a table), read and comments (text). Exit 1 on failure.
 `
 
 func main() {
@@ -107,6 +110,8 @@ func run(c *client, cmd string, args []string, stdin io.Reader) (string, error) 
 		return c.wait(args)
 	case "read":
 		return c.read(args)
+	case "comments":
+		return c.comments(args)
 	case "page":
 		return c.page(args)
 	case "follow":
@@ -613,39 +618,126 @@ func (c *client) read(args []string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	var out struct {
-		Chapter *struct {
-			Unit  string `json:"unit"`
-			Title string `json:"title"`
-			HTML  string `json:"html"`
-		} `json:"chapter"`
-		Authoring      bool   `json:"authoring"`
-		AuthoringError string `json:"authoring_error"`
-	}
-	path := "/chapter/" + id
-	if *unit != "" {
-		path += "?unit=" + *unit
-	}
-	if err := c.call("GET", path, nil, &out); err != nil {
+	ch, err := c.chapter(id, *unit)
+	if err != nil {
 		return "", err
 	}
-	if out.Chapter == nil && *unit == "" && !out.Authoring && out.AuthoringError == "" {
+	return fmt.Sprintf("# %s\n\n%s\n", ch.Title, plain(ch.HTML)), nil
+}
+
+// A chapter as the server hands it to a reader.
+type chapter struct {
+	Unit  string `json:"unit"`
+	Title string `json:"title"`
+	HTML  string `json:"html"`
+}
+
+// chapter is the unit named, or the current one when unit is empty.
+func (c *client) chapter(id, unit string) (*chapter, error) {
+	var out struct {
+		Chapter        *chapter `json:"chapter"`
+		Authoring      bool     `json:"authoring"`
+		AuthoringError string   `json:"authoring_error"`
+	}
+	path := "/chapter/" + id
+	if unit != "" {
+		path += "?unit=" + unit
+	}
+	if err := c.call("GET", path, nil, &out); err != nil {
+		return nil, err
+	}
+	if out.Chapter == nil && unit == "" && !out.Authoring && out.AuthoringError == "" {
 		// Nothing has been opened yet: open it the way the app does, which
 		// makes the first unit current and returns its chapter.
 		if err := c.call("POST", "/exchange", map[string]string{"subject": id, "phase": "start"}, &out); err != nil {
-			return "", err
+			return nil, err
 		}
 	}
 	if out.Chapter == nil {
 		if out.AuthoringError != "" {
-			return "", fmt.Errorf("%s: %s", id, out.AuthoringError)
+			return nil, fmt.Errorf("%s: %s", id, out.AuthoringError)
 		}
 		if out.Authoring {
-			return "", fmt.Errorf("%s is still being written", id)
+			return nil, fmt.Errorf("%s is still being written", id)
 		}
-		return "", fmt.Errorf("%s has no chapter to read", id)
+		return nil, fmt.Errorf("%s has no chapter to read", id)
 	}
-	return fmt.Sprintf("# %s\n\n%s\n", out.Chapter.Title, plain(out.Chapter.HTML)), nil
+	return out.Chapter, nil
+}
+
+// comments prints what the reader said, with the comment tool, about
+// passages of a chapter: remarks meant for another reader, so each comes
+// under the words it is about, in the order of the page. The app's share
+// button writes the same text (Mark.commentsMarkdown).
+func (c *client) comments(args []string) (string, error) {
+	fs := flags("comments", args)
+	unit := fs.String("unit", "", "a unit of a book; the current one when empty")
+	id, err := idOf(fs, args)
+	if err != nil {
+		return "", err
+	}
+	ch, err := c.chapter(id, *unit)
+	if err != nil {
+		return "", err
+	}
+	var notes struct {
+		Marks []struct {
+			Kind     string `json:"kind"`
+			Start    int    `json:"start"`
+			End      int    `json:"end"`
+			Text     string `json:"text"`
+			Detached bool   `json:"detached"`
+			Question string `json:"question"`
+			Thread   []struct {
+				Question string `json:"question"`
+			} `json:"thread"`
+		} `json:"marks"`
+	}
+	var missing *apiError
+	if err := c.call("GET", "/annotations/"+id+"/"+ch.Unit, nil, &notes); err != nil && !(errors.As(err, &missing) && missing.status == http.StatusNotFound) {
+		return "", err
+	}
+	marks := notes.Marks[:0]
+	for _, m := range notes.Marks {
+		if m.Kind == "comment" && m.Question != "" {
+			marks = append(marks, m)
+		}
+	}
+	if len(marks) == 0 {
+		return fmt.Sprintf("No comments on %s (%s, %s).\n", ch.Title, id, ch.Unit), nil
+	}
+	// The page's order, with passages a revised copy dropped after it.
+	sort.SliceStable(marks, func(i, j int) bool {
+		a, b := marks[i], marks[j]
+		if a.Detached != b.Detached {
+			return b.Detached
+		}
+		if a.Detached {
+			return false
+		}
+		if a.Start != b.Start {
+			return a.Start < b.Start
+		}
+		return a.End < b.End
+	})
+	var b strings.Builder
+	fmt.Fprintf(&b, "# Comments on %s\n", ch.Title)
+	for _, m := range marks {
+		b.WriteString("\n")
+		for _, line := range strings.Split(m.Text, "\n") {
+			b.WriteString(strings.TrimRight("> "+line, " ") + "\n")
+		}
+		if m.Detached {
+			b.WriteString("\n(This passage is no longer in the text.)\n")
+		}
+		fmt.Fprintf(&b, "\n%s\n", m.Question)
+		for _, t := range m.Thread {
+			if t.Question != "" {
+				fmt.Fprintf(&b, "\n%s\n", t.Question)
+			}
+		}
+	}
+	return b.String(), nil
 }
 
 func (c *client) teach(args []string) (string, error) {

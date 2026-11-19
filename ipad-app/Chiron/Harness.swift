@@ -19,9 +19,10 @@ import Network
 ///   POST /contents           toggle the contents (sidebar or sheet)
 ///   POST /about              toggle the About card: who wrote the chapter, when, with the prompts
 ///   POST /chrome             toggle the reader chrome, as a tap on the page does
-///   POST /tool {tool}        pick a palette tool: none | pen | highlighter | ask | eraser
+///   POST /tool {tool}        pick a palette tool: none | pen | highlighter | ask | comment | eraser
 ///   POST /mark {text, kind}  highlight the first occurrence of text (kind: highlight | question)
 ///   POST /ask {text, question}  mark text as a question and ask it
+///   POST /comment {text, comment}  mark text and leave a comment on it for another reader
 ///   POST /flag {text, item}  flag an item as wrong, with the concern (item: an id; default the first of the check)
 ///   POST /close              close the ask card (the mark and its badge stay)
 ///   POST /delete             delete the question in hand with its highlight
