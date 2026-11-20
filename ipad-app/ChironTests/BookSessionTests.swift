@@ -1456,7 +1456,7 @@ final class AskThreadTests: XCTestCase {
         Was this removed on purpose?
 
         """)
-        XCTAssertEqual(Mark.commentsMarkdown(marks, title: "Bare Metal", chapter: "Bare Metal").components(separatedBy: "\n").prefix(3),
+        XCTAssertEqual(Mark.commentsMarkdown(marks, title: "Bare Metal", chapter: "Bare Metal")?.components(separatedBy: "\n").prefix(3),
                        ["# Comments on Bare Metal", "", "> the first passage"], "a text of one chapter is not named twice")
         XCTAssertNil(Mark.commentsMarkdown([asked], title: "Bare Metal", chapter: "Part 1"), "nothing to send without a comment")
     }
