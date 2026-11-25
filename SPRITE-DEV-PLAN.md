@@ -380,7 +380,14 @@ four steps, each leaving Chiron working.
   round trip to the Mac per request, and `merged` with `pending:
   app-build` stops existing for app changes; it stays for a deploy that
   fails after the merge.
-- **H4, the client is a package, and Stylish joins.** The request client
+- **H4, the client is a package, and Stylish joins.** Chiron's side built
+  2026-11-25: `apple-build/DevRequests` (`RequestsStore`, `SpriteService`,
+  the card, the wrench, the banner; seven tests of its own), Chiron
+  depending on it by path with `Library.changes` as the store and only
+  its wiring left (the harness state and screenshot as the
+  `RequestContext`, `Sync` conforming to `RequestsService`). Stylish's
+  side waits on its own session: the package's README is the recipe.
+  The request client
   (`Sync`'s four calls, `ChangeRequest` and `AppBuild`, the offline
   queue, the poller with its notifications, the build check against
   `CFBundleVersion`, `RequestsCard`, `BuildBanner`, the install URL) is

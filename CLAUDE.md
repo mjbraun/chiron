@@ -78,6 +78,12 @@ You are on the machine that serves the book. Facts that matter:
 - App tests and Simulator walks need the Mac: `scripts/sim-run.sh test`,
   `scripts/sim-verify.sh`. The Mac runs the same app as a Catalyst build:
   `scripts/mac-run.sh` (build, run, test, harness).
+- "Request a change" in the app is the `DevRequests` package from
+  `~/dev/mjbraun/apple-build` (a path dependency in `project.yml`),
+  shared with Matt's other apps: `Library.changes` is its store, the
+  views take it from the environment, and the harness's state and
+  screenshot go with a request as the `RequestContext`. Chiron keeps no
+  copy of the client; a change to it is made in that repo.
 - Writing: a piece is a library row of kind `piece` (`server-go/writing`,
   `httpapi/pieces.go`, the app's `WritingView`). The writer writes every
   word; a pass flags one mechanical problem, anchored by the draft's own
