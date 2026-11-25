@@ -421,7 +421,82 @@ four steps, each leaving Chiron working.
   build, and an Install button in Stylish, with Chiron's loop unchanged
   for Chiron's reader.
 
-**Security, phases E to H.** The sprite gains two secrets: its Tailscale
+**Phase I: the apps in Claude, through one MCP server.** Planned
+2026-11-25. Matt wants to be in the Claude app on the phone, the iPad or
+the Mac and have Claude look things up in Chiron, and in Stylish, and in
+whatever comes next. The Claude apps reach tools one way: an MCP
+connector, a remote MCP server over HTTPS added once under claude.ai's
+Settings, Connectors, after which every Claude app on the account has
+it. So this sprite grows one such server for all of Matt's apps, behind
+the gate it already has, with an app's tools as a pack it registers
+rather than a server of its own. Two things make it a phase rather than
+an afternoon: a custom connector takes either no auth or OAuth 2.1 with
+dynamic client registration, never a static bearer, and Matt's data is
+nobody else's, so the sprite has to be an authorization server too; and
+Stylish keeps its records in CloudKit, which the sprite cannot read, so
+each app has to bring its data within reach of its pack.
+- **I1, the probe.** Claude Desktop on the Mac also runs local MCP
+  servers over stdio from its config file. `chiron-mcp`, a Go binary in
+  this repo wrapping the `chiron` CLI's client (shelf, read, comments,
+  the captures, `page`), gets Chiron into Claude on the Mac in a day with
+  no auth, running as Matt with the CLI's token. It reaches no phone and
+  is thrown away once I2 exists; its point is to learn which tools Matt
+  reaches for before the remote server is designed around them.
+- **I2, the server.** `personal-mcp`, a `sprite-env` service on
+  127.0.0.1:8083 in this repo (`server-go/cmd/personal-mcp`, package
+  `mcp`), speaking MCP's streamable HTTP transport at `/mcp`; the gate
+  routes `/mcp`, `/.well-known/oauth-authorization-server` and
+  `/oauth/*` to it and everything else to the book server as now. It is
+  its own authorization server for one user: discovery, dynamic client
+  registration (Claude registers itself), `/oauth/authorize` with PKCE,
+  which shows a short code that Matt approves on a device already linked
+  to Chiron (a card in the app, the way a new device is adopted from a
+  QR code), `/oauth/token` issuing bearer tokens kept under
+  `state/mcp/`, with refresh and revocation. Tokens carry scopes per
+  app and per power: `chiron:read`, `chiron:write` (captures, a change
+  request), `stylish:read`. Tool packs are registered by config, each
+  with its backend: Chiron's pack calls the book server on 8081 with the
+  server's own token, so nothing in the book server changes for it. Its
+  tools: `shelf`, `search` across primers and readings, `read` a primer
+  or a unit, `comments` on a document, `capture` at the three scales, and
+  `request_change(project, text)` into `/dev/{project}/requests`, so a
+  conversation in Claude can end with a request on the sprite. The
+  server knows its projects from the same `projects:` the agent reads.
+- **I3, Stylish's pack, and the shape for the next app.** Stylish has no
+  server; its store is CloudKit, per member. Its pack reads a snapshot
+  the app posts to the sprite: Stylish's existing export (the records,
+  items, looks, buy plan, as JSON) sent to `PUT /apps/stylish/snapshot`
+  behind the device key whenever its store changes, kept under
+  `state/apps/stylish/`, which is also a backup Matt did not have. Tools:
+  `lookup` a member's sizes for a brand or garment, `items` and `looks`
+  by filter, `buy_plan`. Any later app joins the same way: a pack in
+  this repo, and either a server on the sprite or a snapshot route; the
+  pack's tools are its API to Claude. The `DevRequests` package from H4
+  is where the snapshot sender lives, since it is already the one piece
+  every app carries that talks to the sprite.
+- **I4, the connector.** Added once at claude.ai, Settings, Connectors,
+  "Add custom connector", with the gate's `/mcp` URL; Claude registers
+  as a client, Matt approves the code on the iPad, and the tools are in
+  Claude on the phone, the iPad and the Mac. The stdio probe comes out of
+  Claude Desktop's config then.
+- **Security.** The gate's bearer key stays the wall for everything the
+  apps do; the MCP tokens are a second kind of credential, scoped,
+  revocable from the Chiron app's server settings, never the server
+  token itself. The authorize step approves on a linked device, so a
+  stranger with the URL gets a code they cannot approve. Claude's own
+  servers hold the tokens; that is the trust the connector asks for, and
+  the scopes bound what it buys: read by default, write only where Matt
+  grants it.
+- **Order.** I1 now if Matt wants the probe, independent of everything
+  else; I2 after H4, since the approval card and the snapshot sender
+  both live in the shared package; I3 with Stylish's first snapshot; I4
+  last.
+- Exit: a question asked of Claude on the phone is answered from Chiron's
+  shelf or Stylish's records, and "ask Chiron to change ..." in Claude
+  becomes a request on the sprite, with nothing new installed on any
+  device.
+
+**Security, phases E to I.** The sprite gains two secrets: its Tailscale
 node identity and the MacBook key, and the MacBook key opens only the
 runner's three verbs, each on a project the runner knows. The tailnet ACL is the second wall. A compromise of
 the sprite through port 8080 (the bearer key) yields: the book, the
@@ -429,7 +504,8 @@ repo, the Anthropic token, the PAT, and now the ability to build the
 app and offer it to the devices. The last is the new exposure: an
 installed build runs on Matt's devices, so `/builds/latest` is bearer
 gated, the app shows the commit it is about to install, and the runner
-signs only what it built from the checkout it holds. The request
+signs only what it built from the checkout it holds. Phase I adds the
+MCP tokens, scoped and revocable, approved on a linked device. The request
 endpoint is bearer gated like everything else; the agent runs with the
 same standing as the Claude Code session Matt already runs on the box.
 
