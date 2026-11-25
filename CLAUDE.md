@@ -61,7 +61,10 @@ You are on the machine that serves the book. Facts that matter:
 ## Everywhere
 
 - `LESSONS.md` holds what cost more than ten minutes to learn. Read it
-  before debugging; add to it in the same commit as the fix.
+  before debugging; add to it in the same commit as the fix. A lesson
+  about building, signing, testing or shipping any of Matt's apps, not
+  Chiron's own code, goes in `~/dev/mjbraun/apple-build/LESSONS.md`
+  (the `apple-build` skill), which Stylish's sessions read too.
 - Tests: `make test` (Go and the page script); corpus lint: `make lint`.
 - `corpus-taps <unit dir>` (from `server-go`, `go run ./cmd/corpus-taps`)
   rewrites a bank's prose items as tap-answered ones, with `-beats`
