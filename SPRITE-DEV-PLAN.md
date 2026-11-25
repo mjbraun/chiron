@@ -302,9 +302,116 @@ builds.
   green suite, a build, and an Install button on the same iPad, with no
   Mac opened.
 
-**Security, phases E to G.** The sprite gains two secrets: its Tailscale
+**Phase H: a second app on the same loop.** Planned 2026-11-25. Stylish
+(`~/dev/mjbraun/stylish`: a SwiftUI app for macOS, iOS and iPadOS with a
+share extension, CloudKit, no server, an xcodegen project that takes its
+team from `STYLISH_TEAM_ID`, `test.sh` and `build.sh`) is to get the
+request button too. Matt's decision: no sprite of its own; this sprite
+takes its requests and truman builds it, so the front door, the agent
+and the runner each learn a project. Everything in phases E to G is
+hard-wired to one project by convention: one queue at
+`<served>/state/requests`, one builds tree, one forced command that
+accepts a push into `~/src/chiron` only, `make test`, `make deploy` and
+`make app-build` by name, `ipad-app/` and `server-go/` as the paths
+that mean "app" and "server", `Chiron.ipa` and `dev.mjbraun.chiron` in
+the build script and the server's allow-list, a brief that opens with
+"this change to Chiron". The seams are clean, and the pieces move in
+four steps, each leaving Chiron working.
+- **H1, what truman runs moves out.** `chiron-runner`, `mac-build.sh`,
+  `mac-runner-bootstrap.sh`, `mac-awake` and their tests leave this
+  repo for `~/dev/mjbraun/apple-build`, a repo of its own that truman
+  is bootstrapped from, and take a project argument. The forced command
+  keeps its three verbs with the project in front: a push lands only in
+  `~/src/<project>` for a project it knows, `build <project> <ref>`
+  runs the shared build script in that checkout, `fetch <project> <id>
+  <file>` reads `~/builds/<project>/<id>/`. One sprite key, since both
+  agents run as the one sprite user and a second key would wall off
+  nothing. The build script reads `~/.config/apple-build/<project>`:
+  the project directory and `.xcodeproj`, the scheme, the test command
+  (Chiron's `scripts/sim-run.sh fast ChironTests`, Stylish's
+  `./test.sh`), the bundle id and title for the manifest, and whether
+  the Mac product is a Catalyst build (Chiron) or a native one
+  (Stylish). `team_id` (`AMAA7MY8XC`, Akartis Consulting), `builds_url`
+  and the `asc_` key lines are shared and live in
+  `~/.config/apple-build/config`; the team id reaches each project's
+  `project.yml` through the variable that file names. A build's
+  `build.json` gains `project`. Chiron's `Makefile` keeps `app-build`
+  but says `ssh macbook build chiron main`.
+- **H2, the sprite takes a project.** `config.yaml` gains `projects:`,
+  one entry each: the checkout (`/home/sprite/src/<project>`), the
+  worktree root, the test command on the sprite (Chiron's `make test`;
+  none for Stylish, whose every test needs a Mac), the server deploy
+  command and the paths that call for it (none for Stylish), the paths
+  that mean the app, and the brief's own lines: the project's name,
+  the files to read first, what to run for a quick check. The request
+  store and the builds tree become `<served>/<project>/requests` and
+  `<served>/<project>/builds`, and the routes carry the project:
+  `POST /dev/{project}/requests`, `GET /builds/{project}/latest`, `GET
+  /builds/{project}/{token}/{file}` with the file names from that
+  project's manifest, open without the bearer as today. The Chiron app
+  moves to the new paths in the same change; nothing answers at the old
+  ones. One `chiron-dev-agent` service serves every project, one
+  request at a time across all of them, oldest first, since the box
+  still serves the book; its awake task is named
+  `request-<project>-<id>`, its branches `req/<project>/<id>` are in
+  that project's repo. The brief loses every Chiron noun to the config.
+- **H3, the Mac verifies before the merge.** Today a request is merged
+  on the sprite's green and the app is built after, so a Swift change
+  the agent could not compile (the sprite has no Xcode) reaches `main`
+  broken, as the comment tool did on 2026-11-19. For Stylish, all Swift,
+  that would be every request. So the agent pushes `req/<project>/<id>`
+  to truman and asks `build <project> <ref>` before it fast-forwards;
+  red comes back into the worktree as a second turn of Claude Code with
+  the failing lines, once; red again is `failed` with the worktree kept.
+  Only after truman's green does `main` move, the server deploy (if
+  any) run, and the build that was already made get fetched. One more
+  round trip to the Mac per request, and `merged` with `pending:
+  app-build` stops existing for app changes; it stays for a deploy that
+  fails after the merge.
+- **H4, the client is a package, and Stylish joins.** The request client
+  (`Sync`'s four calls, `ChangeRequest` and `AppBuild`, the offline
+  queue, the poller with its notifications, the build check against
+  `CFBundleVersion`, `RequestsCard`, `BuildBanner`, the install URL) is
+  Chiron's today, spread over `Library.swift`, `Sync.swift`,
+  `Models.swift`, `RequestsCard.swift` and `App.swift`. It becomes a
+  Swift package `DevRequests` in the `apple-build` repo, taking a base
+  URL, a bearer key, a project name, and closures for the state and the
+  screenshot an app wants to send (Chiron passes its harness's; Stylish
+  passes a screenshot alone). It brings a settings view for the server
+  URL and key, stored in the keychain, for an app that has no server
+  settings of its own. Chiron depends on it by path and loses the
+  copied code; Stylish adds the dependency, the wrench button, and a
+  `projects:` entry on the sprite, and gets a checkout at
+  `/home/sprite/src/stylish` and on truman at `~/src/stylish`. Stylish's
+  CloudKit container and its two App IDs have to exist on the team
+  before truman can sign it: one run from Xcode on this Mac, as the
+  iPad's registration needed on 2026-11-25.
+- **The skill.** None of this is visible to a Claude Code session in
+  another repo: auto-memory is keyed to the project directory. A
+  user-level skill, `~/.claude/skills/apple-build/SKILL.md`, carries
+  what any session building one of Matt's apps has to know and nothing
+  secret: the team and the Apple ID signed into Xcode, the devices and
+  their UDIDs, that only an Xcode GUI run registers a device or a
+  CloudKit container, the `xcodebuild -allowProvisioningUpdates` and
+  `devicectl` recipe with its USB gotchas, truman's name, its
+  Tailscale-only reach and the `macbook` alias, the runner's verbs, the
+  config files, and the habits (Simulator before a device, Debug
+  builds, never a free team). A line in `~/.claude/CLAUDE.md` points at
+  it the way one points at `sprites.md`. Written first, since every
+  fact in it is in hand.
+- **Order.** The skill, then H1 (truman's side changes under Chiron
+  alone, verified by `make app-build` still working), then H2 and H3
+  together (one change to the agent and the routes, the Chiron app
+  moving with them), then H4. Stylish's own session is not touched until
+  H4; what it needs by then is in the skill.
+- Exit: a request typed in Stylish on the iPad becomes a commit in
+  Stylish's repo on the sprite, a green `test.sh` on truman, a signed
+  build, and an Install button in Stylish, with Chiron's loop unchanged
+  for Chiron's reader.
+
+**Security, phases E to H.** The sprite gains two secrets: its Tailscale
 node identity and the MacBook key, and the MacBook key opens only the
-runner's three verbs. The tailnet ACL is the second wall. A compromise of
+runner's three verbs, each on a project the runner knows. The tailnet ACL is the second wall. A compromise of
 the sprite through port 8080 (the bearer key) yields: the book, the
 repo, the Anthropic token, the PAT, and now the ability to build the
 app and offer it to the devices. The last is the new exposure: an
