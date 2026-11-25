@@ -1,3 +1,4 @@
+import DevRequests
 import Foundation
 import GameController
 import PencilKit
@@ -278,20 +279,20 @@ enum AppCommands {
         case "request":
             // "Request a change", as the card sends it.
             guard let text = args["text"] as? String else { throw Failure.badArguments("request needs text") }
-            let r = await library.requestChange(text, withPicture: args["picture"] as? Bool ?? true)
+            let r = await library.changes.request(text, withPicture: args["picture"] as? Bool ?? true)
             return ["id": r.id, "status": r.status]
         case "requests/card":
-            library.requestsShown = args["open"] as? Bool ?? true
+            library.changes.shown = args["open"] as? Bool ?? true
         case "requests":
-            await library.refreshRequests()
-            return ["requests": library.shownRequests.map { ["id": $0.id, "status": $0.status, "last": $0.last ?? "", "summary": $0.summary ?? "", "question": $0.question ?? ""] }]
+            await library.changes.refresh()
+            return ["requests": library.changes.shownRequests.map { ["id": $0.id, "status": $0.status, "last": $0.last ?? "", "summary": $0.summary ?? "", "question": $0.question ?? ""] }]
         case "requests/answer":
             // The answer to what the agent asked, as the card sends it.
             guard let id = args["id"] as? String, let answer = args["answer"] as? String else {
                 throw Failure.badArguments("requests/answer needs id and answer")
             }
-            guard await library.answerRequest(id, answer) else {
-                throw Failure.badArguments(library.requestError ?? "the answer was not taken")
+            guard await library.changes.answer(id, answer) else {
+                throw Failure.badArguments(library.changes.error ?? "the answer was not taken")
             }
         case "capture/close":
             library.pendingCapture = nil
@@ -500,10 +501,10 @@ enum AppCommands {
             "last_url": library.lastOpenedURL ?? "",
             "agent": library.agent.connected,
             "capture_card": library.pendingCapture != nil,
-            "build_offered": library.availableBuild?.label ?? "",
-            "requests_card": library.requestsShown,
-            "requests_waiting": library.waitingOnReader,
-            "requests_kept": library.queued.count,
+            "build_offered": library.changes.offeredLabel ?? "",
+            "requests_card": library.changes.shown,
+            "requests_waiting": library.changes.waitingOnReader,
+            "requests_kept": library.changes.queued.count,
             "settings_card": library.settingsShown,
             "break_time": library.breakTime,
             "capture_answer": library.captureAnswer ?? "",

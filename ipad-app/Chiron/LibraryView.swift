@@ -1,3 +1,4 @@
+import DevRequests
 import SwiftUI
 
 /// The library's sidebar: what the reader is in the middle of, then
@@ -148,6 +149,7 @@ private struct ContinueRow: View {
 /// view menu.
 struct LibraryList: View {
     @EnvironmentObject var library: Library
+    @EnvironmentObject var changes: RequestsStore
     let scope: LibraryScope
     @AppStorage("library.dense") private var dense = false
     @State private var renaming = false
@@ -168,7 +170,7 @@ struct LibraryList: View {
 
     var body: some View {
         List {
-            if let build = library.availableBuild, let url = library.installURL {
+            if let build = changes.availableBuild, let url = changes.installURL {
                 BuildBanner(build: build, url: url)
                     .listRowSeparator(.hidden)
             }

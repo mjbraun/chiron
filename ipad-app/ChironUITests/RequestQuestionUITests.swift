@@ -7,10 +7,10 @@ import XCTest
 final class RequestQuestionUITests: HarnessTestCase {
     private let id = "req-20260925-000000-q1test"
 
-    /// The dev server's queue: sim-server.sh keeps its state per port.
+    /// The dev server's queue for this project: sim-server.sh keeps its state per port.
     private var queue: URL {
         let port = URLComponents(string: Self.serverURL)?.port ?? 8084
-        return URL(fileURLWithPath: "/tmp/chiron-sim-state-\(port)/state/requests")
+        return URL(fileURLWithPath: "/tmp/chiron-sim-state-\(port)/state/requests/chiron")
     }
 
     override func tearDown() {

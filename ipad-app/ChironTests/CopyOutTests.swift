@@ -52,7 +52,7 @@ final class CopyOutTests: XCTestCase {
                               service: fake)
         let picture = Data("not really a png, but it is what was picked".utf8)
 
-        _ = await library.requestChange("The toolbar is too tall", withPicture: true, picture: picture)
+        _ = await library.changes.request("The toolbar is too tall", withPicture: true, picture: picture)
 
         XCTAssertEqual(fake.requests.count, 1)
         XCTAssertEqual(fake.requests.first?.png, picture,

@@ -1,8 +1,9 @@
+import DevRequests
 import Foundation
 
 /// The server as the book sees it. `Sync` talks HTTP; tests hand a
 /// `BookSession` a fake.
-protocol ChironService: AnyObject {
+protocol ChironService: RequestsService {
     func subjects() async throws -> SubjectsResponse
     func state(subject: String) async throws -> BookState
     func chapter(subject: String) async throws -> ChapterStatus
@@ -69,16 +70,20 @@ protocol ChironService: AnyObject {
     func deleteDocument(id: String) async throws
     func documentInk(id: String) async throws -> [Int: PageInk]
     func putDocumentInk(id: String, page: Int, inkB64: String, baseVersion: Int) async throws -> PageInkPut
-    func latestBuild() async throws -> AppBuild
-    func requestChange(text: String, state: [String: Any], screenshotPNG: Data?, clientID: String) async throws -> ChangeRequest
-    func changeRequests() async throws -> [ChangeRequest]
-    func answerRequest(id: String, answer: String) async throws -> ChangeRequest
     func alerts(since: String?) async throws -> [MachineAlert]
 }
 
 enum ServiceError: Error {
     case badURL
     case status(Int)
+}
+
+/// A kept request's row says what the server answered.
+extension ServiceError: StatusError {
+    var status: Int {
+        if case .status(let code) = self { return code }
+        return 0
+    }
 }
 
 /// HTTP client for the book server, with bearer auth from the saved server's

@@ -1070,31 +1070,7 @@ enum PageInkPut: Equatable {
     case conflict(server: PageInk)
 }
 
-/// A build of this app made on the MacBook and offered by the server:
-/// what it is, and where an installer finds it.
-struct AppBuild: Codable, Equatable {
-    var version: String
-    var build: Int
-    var commit: String
-    var status: String
-    var manifestPath: String
-    /// The page whose one link installs the build: iOS lets Safari open
-    /// an itms-services link and refuses it to an app.
-    var installPath: String
-    var macPath: String
 
-    enum CodingKeys: String, CodingKey {
-        case version, build, commit, status
-        case manifestPath = "manifest_path"
-        case installPath = "install_path"
-        case macPath = "mac_path"
-    }
-
-    var label: String { "Chiron \(version) (\(build))" }
-}
-
-/// A change asked of the development agent on the sprite, and what it
-/// has done about it so far (SPRITE-DEV-PLAN.md phase G).
 /// Something a machine behind the book posted for the reader, such as the
 /// build Mac gone onto battery.
 struct MachineAlert: Codable, Equatable {
@@ -1102,56 +1078,4 @@ struct MachineAlert: Codable, Equatable {
     var text: String
     /// When the server took it (RFC3339), and where the next look starts.
     var at: String
-}
-
-struct ChangeRequest: Codable, Identifiable, Equatable {
-    var id: String
-    var text: String
-    var status: String
-    var createdAt: String
-    var log: [String]
-    var last: String?
-    var summary: String?
-    var reason: String?
-    var commit: String?
-    var build: Build?
-    /// What the agent stopped to ask, while it waits on the reader; and
-    /// every question it asked before, with the answer it got.
-    var question: String? = nil
-    var thread: [Exchange]? = nil
-    /// What a merged change still waits on: "deploy" or "app-build".
-    var pending: String? = nil
-
-    struct Build: Codable, Equatable {
-        var version: String
-        var build: Int
-        var token: String
-    }
-
-    struct Exchange: Codable, Equatable {
-        var question: String
-        var answer: String
-        var at: String?
-    }
-
-    enum CodingKeys: String, CodingKey {
-        case id, text, status, log, last, summary, reason, commit, build, question, thread, pending
-        case createdAt = "created_at"
-    }
-
-    /// The status of a request the sprite has not taken yet: it waits on
-    /// the device and goes when the sprite answers.
-    static let keptHere = "kept here"
-
-    /// Stopped on a question for the reader.
-    var waiting: Bool { status == "waiting" }
-
-    /// In main, with its deploy or build still to get through.
-    var merged: Bool { status == "merged" }
-
-    /// A question, answered; nothing was changed.
-    var answered: Bool { status == "answered" }
-
-    /// Still in the agent's hands.
-    var open: Bool { status != "ready" && status != "failed" && !merged && !waiting && !answered }
 }

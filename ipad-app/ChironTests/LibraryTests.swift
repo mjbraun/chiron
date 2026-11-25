@@ -1,3 +1,4 @@
+import DevRequests
 import XCTest
 @testable import Chiron
 
@@ -20,7 +21,7 @@ final class LibraryTests: XCTestCase {
         let storage = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let l = Library(storage: storage, service: fake)
         l.shelfPollInterval = 0.05
-        l.requestPollInterval = 0.05
+        l.changes.pollInterval = 0.05
         l.notices = FakeNotices()
         return l
     }
@@ -53,43 +54,6 @@ final class LibraryTests: XCTestCase {
         }
     }
 
-    /// A build the MacBook made is offered when it is newer than the app
-    /// running, by build number; the same or older says nothing, and a
-    /// server with no build, or none reachable, says nothing either.
-    func testANewerBuildIsOffered() async throws {
-        let fake = FakeService()
-        fake.onSubjects = { [unowned self] in self.subjects("ready") }
-        let library = library(fake)
-        library.sync.baseURL = "https://chiron.example"
-        library.runningBuild = 295
-        fake.onLatestBuild = { throw URLError(.cannotConnectToHost) }
-        await library.checkForBuild()
-        XCTAssertNil(library.availableBuild)
-
-        fake.onLatestBuild = { AppBuild(version: "2026.9.19", build: 295, commit: "c97416a", status: "ready", manifestPath: "/builds/ab/manifest.plist", installPath: "/builds/ab/install", macPath: "/builds/ab/Chiron-mac.zip") }
-        await library.checkForBuild()
-        XCTAssertNil(library.availableBuild, "the build already running")
-
-        fake.onLatestBuild = { AppBuild(version: "2026.9.20", build: 301, commit: "d00d1e5", status: "ready", manifestPath: "/builds/cd/manifest.plist", installPath: "/builds/cd/install", macPath: "/builds/cd/Chiron-mac.zip") }
-        await library.checkForBuild()
-        XCTAssertEqual(library.availableBuild?.build, 301)
-        XCTAssertEqual(library.availableBuild?.label, "Chiron 2026.9.20 (301)")
-        // The Mac installs a zip it can unpack; the iPad opens the server's
-        // install page in Safari, since iOS refuses an app the
-        // itms-services link that Safari may open.
-        #if targetEnvironment(macCatalyst)
-        XCTAssertEqual(library.installURL?.absoluteString,
-                       "https://chiron.example/builds/cd/Chiron-mac.zip")
-        #else
-        XCTAssertEqual(library.installURL?.absoluteString,
-                       "https://chiron.example/builds/cd/install")
-        #endif
-
-        fake.onLatestBuild = { AppBuild(version: "2026.9.20", build: 302, commit: "bad", status: "failed", manifestPath: "", installPath: "", macPath: "") }
-        await library.checkForBuild()
-        XCTAssertNil(library.availableBuild, "a failed build is not offered")
-    }
-
     /// "Request a change": the words go up with where the reader was (the
     /// harness state and a screenshot), the request comes back queued
     /// and joins the list, and the list is what the server says it is.
@@ -102,64 +66,22 @@ final class LibraryTests: XCTestCase {
         fake.onChangeRequests = { [ChangeRequest(id: "req-1", text: "the pen is too thin", status: "working", createdAt: "2026-09-20T10:00:00Z", log: ["working on req/req-1"], last: "working on req/req-1", summary: nil, reason: nil, commit: nil, build: nil)] }
         let library = library(fake)
         await library.launch()
-        let sent = await library.requestChange("the pen is too thin", withPicture: true)
+        let sent = await library.changes.request("the pen is too thin", withPicture: true)
         XCTAssertEqual(sent.id, "req-1")
         XCTAssertEqual(fake.requests.count, 1)
         XCTAssertEqual(fake.requests[0].text, "the pen is too thin")
         XCTAssertEqual(fake.requests[0].state["screen"] as? String, "bookshelf", "the harness state travels")
         XCTAssertNotNil(fake.requests[0].png, "and a screenshot")
-        XCTAssertEqual(library.requests.first?.status, "working", "the list is refreshed after sending")
-        XCTAssertNil(library.requestError)
+        XCTAssertEqual(library.changes.requests.first?.status, "working", "the list is refreshed after sending")
+        XCTAssertNil(library.changes.error)
 
-        _ = await library.requestChange("no picture", withPicture: false)
+        _ = await library.changes.request("no picture", withPicture: false)
         XCTAssertNil(fake.requests[1].png)
 
         fake.onRequestChange = { _, _, _ in throw URLError(.cannotConnectToHost) }
-        let kept = await library.requestChange("lost", withPicture: false)
+        let kept = await library.changes.request("lost", withPicture: false)
         XCTAssertEqual(kept.status, ChangeRequest.keptHere, "a request the sprite does not take waits on the device")
-        XCTAssertNil(library.requestError)
-    }
-
-    /// A request the sprite does not take (asleep, away, a body cut short
-    /// on a poor link) is not lost and not the reader's to send again: it
-    /// is kept on the device, shown among the requests, and sent when the
-    /// sprite answers, with where the reader was when they asked.
-    func testARequestTheSpriteDoesNotTakeIsKeptOnTheDeviceAndSentLater() async throws {
-        let fake = FakeService()
-        fake.onSubjects = { [unowned self] in self.subjects("ready") }
-        fake.onRequestChange = { _, _, _ in throw ServiceError.status(400) }
-        let library = library(fake)
-        let notices = try fakeNotices(library)
-        await library.launch()
-        let kept = await library.requestChange("a thicker pen", withPicture: true)
-        XCTAssertEqual(kept.status, ChangeRequest.keptHere)
-        XCTAssertEqual(kept.text, "a thicker pen")
-        XCTAssertNil(library.requestError, "nothing for the reader to do")
-        XCTAssertEqual(library.queued.count, 1)
-        XCTAssertEqual(library.shownRequests.map(\.status), [ChangeRequest.keptHere], "it shows among the requests")
-        XCTAssertTrue(library.shownRequests[0].open, "and counts as in hand")
-        XCTAssertEqual(notices.prepared, 0, "nothing is coming yet")
-
-        // The queue survives a relaunch.
-        let again = Library(storage: library.storage, service: fake)
-        XCTAssertEqual(again.queued.map(\.text), ["a thicker pen"])
-
-        // The sprite answers: the request goes as it was asked.
-        let tries = fake.requests.count
-        fake.onRequestChange = { text, _, _ in
-            ChangeRequest(id: "req-1", text: text, status: "queued", createdAt: "2026-10-12T23:00:00Z", log: [], last: nil, summary: nil, reason: nil, commit: nil, build: nil)
-        }
-        fake.onChangeRequests = { [ChangeRequest(id: "req-1", text: "a thicker pen", status: "working", createdAt: "2026-10-12T23:00:00Z", log: [], last: "working", summary: nil, reason: nil, commit: nil, build: nil)] }
-        try await wait(for: "the send") { library.queued.isEmpty }
-        XCTAssertEqual(fake.requests.count, tries + 1)
-        XCTAssertEqual(fake.requests.last?.text, "a thicker pen")
-        XCTAssertEqual(fake.requests.last?.state["screen"] as? String, "bookshelf", "where the reader was when they asked")
-        XCTAssertNotNil(fake.requests.last?.png, "and the picture")
-        XCTAssertEqual(fake.requests.last?.clientID, kept.id, "under the id it had here, so a lost reply does not make two")
-        XCTAssertEqual(notices.prepared, 1)
-        try await wait(for: "the list") { library.requests.first?.id == "req-1" }
-        XCTAssertEqual(library.shownRequests.map(\.id), ["req-1"])
-        XCTAssertTrue(library.awaiting)
+        XCTAssertNil(library.changes.error)
     }
 
     /// Launch lands on the shelf: the active book is known, and its card
@@ -411,68 +333,6 @@ final class LibraryTests: XCTestCase {
         XCTAssertEqual(notices.sent.first?.body, "the model timed out")
     }
 
-    /// A change request is watched with the card closed, and the word
-    /// comes when the agent is done with it, once; a request that was
-    /// already done when the app looked is not news.
-    func testTheReaderIsToldWhenAChangeIsBuilt() async throws {
-        let fake = FakeService()
-        fake.onSubjects = { [unowned self] in self.subjects("ready") }
-        let old = ChangeRequest(id: "req-0", text: "an older wish", status: "ready", createdAt: "2026-09-19T10:00:00Z", log: [], last: nil, summary: "done", reason: nil, commit: "abc", build: nil)
-        fake.onChangeRequests = { [old] }
-        fake.onRequestChange = { text, _, _ in
-            ChangeRequest(id: "req-1", text: text, status: "queued", createdAt: "2026-09-20T10:00:00Z", log: [], last: nil, summary: nil, reason: nil, commit: nil, build: nil)
-        }
-        let library = library(fake)
-        let notices = try fakeNotices(library)
-        await library.launch()
-        XCTAssertTrue(notices.sent.isEmpty, "what was done before is not news")
-
-        let working = ChangeRequest(id: "req-1", text: "a thicker pen", status: "working", createdAt: "2026-09-20T10:00:00Z", log: [], last: "working", summary: nil, reason: nil, commit: nil, build: nil)
-        fake.onChangeRequests = { [working, old] }
-        _ = await library.requestChange("a thicker pen", withPicture: false)
-        XCTAssertEqual(notices.prepared, 1)
-        XCTAssertTrue(notices.sent.isEmpty, "nothing to say while the agent works")
-        XCTAssertTrue(library.awaiting)
-
-        var built = working
-        built.status = "ready"
-        built.build = ChangeRequest.Build(version: "2026.9.24", build: 310, token: "t")
-        fake.onChangeRequests = { [built, old] }
-        // The card is closed; the library checks back on its own.
-        try await wait(for: "the word") { !notices.sent.isEmpty }
-        XCTAssertEqual(notices.sent.map(\.title), ["Your change is built"])
-        XCTAssertEqual(notices.sent.first?.body, "a thicker pen")
-        await library.refreshRequests()
-        XCTAssertEqual(notices.sent.count, 1, "said once")
-        XCTAssertFalse(library.awaiting)
-
-        var failed = working
-        failed.id = "req-2"
-        failed.text = "the moon"
-        fake.onChangeRequests = { [failed, built, old] }
-        await library.refreshRequests()
-        failed.status = "failed"
-        failed.reason = "tests"
-        fake.onChangeRequests = { [failed, built, old] }
-        try await wait(for: "the second word") { notices.sent.count == 2 }
-        XCTAssertEqual(notices.sent.last?.title, "The change could not be made")
-
-        // A request that was a question: the answer is the word, and the
-        // request is done, not failed.
-        var asked = working
-        asked.id = "req-3"
-        asked.text = "do we support dark mode?"
-        fake.onChangeRequests = { [asked, failed, built, old] }
-        await library.refreshRequests()
-        asked.status = "answered"
-        asked.summary = "Yes: Chiron follows the iPad's appearance."
-        fake.onChangeRequests = { [asked, failed, built, old] }
-        try await wait(for: "the answer") { notices.sent.count == 3 }
-        XCTAssertEqual(notices.sent.last?.title, "Chiron answered")
-        XCTAssertEqual(notices.sent.last?.body, "Yes: Chiron follows the iPad's appearance.")
-        XCTAssertFalse(asked.open)
-        XCTAssertTrue(asked.answered)
-    }
 }
 
 /// Notices as the tests see them: kept, not shown.

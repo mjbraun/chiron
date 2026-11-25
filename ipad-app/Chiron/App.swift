@@ -1,3 +1,4 @@
+import DevRequests
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -10,6 +11,7 @@ struct ChironApp: App {
         WindowGroup {
             ContentView()
                 .environmentObject(library)
+                .environmentObject(library.changes)
                 .task {
                     if let server = SelfTest.serverOverride {
                         library.sync.baseURL = server
@@ -68,6 +70,7 @@ struct ChironApp: App {
 
 struct ContentView: View {
     @EnvironmentObject var library: Library
+    @EnvironmentObject var changes: RequestsStore
 
     var body: some View {
         Group {
@@ -93,9 +96,9 @@ struct ContentView: View {
         // Without this the stack shrinks to its content and the badge drifts
         // into the middle of the page on short screens.
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .sheet(isPresented: $library.requestsShown) {
+        .sheet(isPresented: $changes.shown) {
             RequestsCard()
-                .environmentObject(library)
+                .environmentObject(changes)
         }
         .sheet(isPresented: $library.shellShown) {
             ShellView(shell: library.shell)
@@ -352,36 +355,6 @@ struct BookView: View {
             }
         }
         .animation(.easeInOut(duration: 0.2), value: chromeHidden)
-    }
-}
-
-/// The library: the shelves the reader has made, then every book and
-/// primer on no shelf, the open one marked. A shelf opens on its own
-/// screen; a card dragged onto a shelf is filed there.
-/// A newer build of the app, made on the MacBook, ready to install over
-/// this one. Install hands the manifest to iOS, which asks and installs;
-/// the Mac gets the zip.
-struct BuildBanner: View {
-    let build: AppBuild
-    let url: URL
-
-    var body: some View {
-        HStack(spacing: 12) {
-            Image(systemName: "arrow.down.app")
-                .font(.title2)
-                .foregroundStyle(.tint)
-            VStack(alignment: .leading, spacing: 2) {
-                Text("\(build.label) is ready").font(Typography.sans(16, weight: .semibold))
-                Text("commit \(build.commit)").font(.footnote.monospaced()).foregroundStyle(.secondary)
-            }
-            Spacer()
-            Button("Install") { UIApplication.shared.open(url) }
-                .buttonStyle(.borderedProminent)
-        }
-        .padding(14)
-        .background(.quaternary.opacity(0.5), in: .rect(cornerRadius: 16))
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(build.label) is ready to install")
     }
 }
 

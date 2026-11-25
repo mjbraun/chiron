@@ -1,4 +1,5 @@
 import BackgroundTasks
+import DevRequests
 import Foundation
 import PDFKit
 import PencilKit
@@ -14,7 +15,6 @@ final class Library: ObservableObject {
     /// where there is no server.
     private(set) lazy var bookAssets = BookAssets(service: service, storage: storage)
     @Published var shellShown = false
-    @Published var requestsShown = false
     /// The "set up another device" code, on screen.
     @Published var deviceSetupShown = false
     @Published var settingsShown = false
@@ -58,16 +58,13 @@ final class Library: ObservableObject {
     /// How often the shelf checks back while a primer is being written.
     var shelfPollInterval: TimeInterval = 4
     /// A word to the reader when something they asked for is done.
-    var notices: NoticeSender = Notices.shared
+    var notices: NoticeSender = SystemNotices.shared {
+        didSet { changes.notices = notices }
+    }
     /// What the server is writing for the reader, as of the last look, by
     /// the id it will have when done (a book draft under its book's id)
     /// with the title to name it by.
     private var writing: [String: String] = [:]
-    /// Change requests in the agent's hands, as of the last look.
-    private var openRequests: Set<String> = []
-    private var requestPoller: Task<Void, Never>?
-    /// How often the requests are checked while one is in the agent's hands.
-    var requestPollInterval: TimeInterval = 15
     /// The primer the reader just asked for: it opens on its own once the
     /// server has written it, as long as the reader is still on the shelf.
     private var awaitedPrimer: String?
@@ -106,11 +103,23 @@ final class Library: ObservableObject {
     private var sessions: [String: BookSession] = [:]
     let storage: URL
 
-    /// A newer build of the app than the one running, when the server has
-    /// one; the shelf offers it.
-    @Published var availableBuild: AppBuild?
-    /// This app's own build number, CFBundleVersion.
-    var runningBuild: Int = Int(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "") ?? 0
+    /// "Request a change" and the builds it brings: the queue, the poller,
+    /// the word to the reader and the build to install, shared with
+    /// Matt's other apps (SPRITE-DEV-PLAN.md phase H4). The views take it
+    /// from the environment beside the library.
+    lazy var changes = RequestsStore(appName: "Chiron", service: service, storage: storage,
+                                     baseURL: { [unowned self] in self.sync.baseURL },
+                                     context: requestContext, notices: notices)
+
+    /// Where the reader was when they asked: the harness's state and a
+    /// picture of the screen, in a build that has the harness.
+    private var requestContext: RequestContext {
+        #if DEBUG
+        RequestContext(state: { [unowned self] in AppCommands.state(self) }, screenshot: { try? AppCommands.screenshot() })
+        #else
+        RequestContext()
+        #endif
+    }
 
     init(storage: URL? = nil, service: ChironService? = nil, writer: WritingService? = nil, defaults: UserDefaults = .standard) {
         self.storage = storage ?? Library.defaultStorage()
@@ -120,149 +129,6 @@ final class Library: ObservableObject {
         self.order = LibrarySort(rawValue: defaults.string(forKey: "shelfOrder") ?? "") ?? .recent
         agent.attach(self)
         loadShelfCache()
-        loadQueue()
-    }
-
-    /// Change requests, newest first, as the server last told them.
-    @Published var requests: [ChangeRequest] = []
-    @Published var requestError: String?
-
-    /// A change request the sprite has not taken (asleep, away, a body cut
-    /// short on a poor link): kept on the device with where the reader
-    /// was when they asked, and sent when the sprite answers. Nothing for
-    /// the reader to send again.
-    struct QueuedRequest: Codable, Identifiable, Equatable {
-        var id: String
-        var text: String
-        var createdAt: String
-        /// The harness state at the ask, as JSON.
-        var state: Data
-        var pngB64: String?
-        /// Why the last try did not go, for the row.
-        var lastError: String?
-    }
-    /// What waits on the device, in the order asked.
-    @Published private(set) var queued: [QueuedRequest] = []
-    private var sendingQueue = false
-
-    /// The requests as the card lists them: what waits here, newest first,
-    /// then the server's.
-    var shownRequests: [ChangeRequest] { queued.reversed().map(Self.placeholder) + requests }
-
-    private static func placeholder(_ q: QueuedRequest) -> ChangeRequest {
-        var last = "Kept on this device until the sprite takes it."
-        if let why = q.lastError { last += " Last try: \(why)." }
-        return ChangeRequest(id: q.id, text: q.text, status: ChangeRequest.keptHere, createdAt: q.createdAt, log: [],
-                             last: last, summary: nil, reason: nil, commit: nil, build: nil)
-    }
-
-    private var queueURL: URL { storage.appendingPathComponent("requests-queued.json") }
-
-    private func saveQueue() {
-        try? FileManager.default.createDirectory(at: storage, withIntermediateDirectories: true)
-        if queued.isEmpty {
-            try? FileManager.default.removeItem(at: queueURL)
-        } else if let d = try? JSONEncoder().encode(queued) {
-            try? d.write(to: queueURL)
-        }
-    }
-
-    private func loadQueue() {
-        guard let d = try? Data(contentsOf: queueURL),
-              let q = try? JSONDecoder().decode([QueuedRequest].self, from: d) else { return }
-        queued = q
-    }
-
-    /// Send what waits on the device, in order, until one does not go.
-    /// What each became on the sprite, by the id it had here.
-    @discardableResult
-    func sendQueued() async -> [String: ChangeRequest] {
-        var sent: [String: ChangeRequest] = [:]
-        guard !sendingQueue else { return sent }
-        sendingQueue = true
-        defer { sendingQueue = false }
-        while let q = queued.first {
-            let state = ((try? JSONSerialization.jsonObject(with: q.state)) as? [String: Any]) ?? [:]
-            do {
-                let r = try await service.requestChange(text: q.text, state: state, screenshotPNG: q.pngB64.flatMap { Data(base64Encoded: $0) }, clientID: q.id)
-                queued.removeAll { $0.id == q.id }
-                saveQueue()
-                sent[q.id] = r
-                notices.prepare()
-            } catch {
-                if let i = queued.firstIndex(where: { $0.id == q.id }) { queued[i].lastError = Self.describe(error) }
-                saveQueue()
-                break
-            }
-        }
-        return sent
-    }
-
-    private static func describe(_ error: Error) -> String {
-        if let s = error as? ServiceError, case .status(let code) = s { return "the server answered \(code)" }
-        return error.localizedDescription
-    }
-
-    /// Ask the agent on the sprite for a change, with where the reader is
-    /// (the harness state and, if wanted, a screenshot) so it can see what
-    /// was meant. The picture is whatever shows the problem best: one the
-    /// reader picked, or failing that a picture of where they were when
-    /// they asked. Returns the request as the sprite queued it, or as it
-    /// waits on the device when the sprite did not take it.
-    @discardableResult
-    func requestChange(_ text: String, withPicture: Bool, picture: Data? = nil) async -> ChangeRequest {
-        var state: [String: Any] = [:]
-        var png: Data? = picture
-        #if DEBUG
-        state = AppCommands.state(self).filter { JSONSerialization.isValidJSONObject([$0.key: $0.value]) }
-        if png == nil, withPicture { png = try? AppCommands.screenshot() }
-        #endif
-        let q = QueuedRequest(id: "kept-\(UUID().uuidString.lowercased().prefix(8))", text: text,
-                              createdAt: ISO8601DateFormatter().string(from: Date()),
-                              state: (try? JSONSerialization.data(withJSONObject: state)) ?? Data("{}".utf8),
-                              pngB64: png?.base64EncodedString(), lastError: nil)
-        queued.append(q)
-        saveQueue()
-        requestError = nil
-        let sent = await sendQueued()
-        if let r = sent[q.id] {
-            await refreshRequests()
-            return r
-        }
-        // The sprite did not take it: it waits here and goes when the
-        // sprite answers; asking again this instant would only fail the
-        // same way.
-        watchRequests()
-        return queued.first(where: { $0.id == q.id }).map(Self.placeholder) ?? Self.placeholder(q)
-    }
-
-    func refreshRequests() async {
-        await sendQueued()
-        guard let list = try? await service.changeRequests() else {
-            // The sprite is away; what waits here is tried again later.
-            if !queued.isEmpty { watchRequests() }
-            return
-        }
-        requests = list
-        // A request that was in the agent's hands and is out of them now:
-        // done, merged with its build pending, failed, or stopped on a
-        // question for the reader.
-        for r in list where !r.open && openRequests.contains(r.id) {
-            let title: String
-            if r.waiting {
-                title = "Chiron has a question"
-            } else if r.merged {
-                title = "Your change is in; its \(r.pending == "deploy" ? "deploy" : "build") is pending"
-            } else if r.answered {
-                title = "Chiron answered"
-            } else {
-                title = r.status == "ready" ? "Your change is built" : "The change could not be made"
-            }
-            let body = r.waiting ? r.question ?? r.text : r.answered ? r.summary ?? r.text : r.text
-            notices.notify(id: "request-\(r.id)", title: title, body: body)
-        }
-        openRequests = Set(list.filter(\.open).map(\.id))
-        watchRequests()
     }
 
     /// What machines behind the book posted since the last look, each a
@@ -279,42 +145,9 @@ final class Library: ObservableObject {
         defaults.set(newest.at, forKey: "alertsSeen")
     }
 
-    /// Requests the agent stopped on, waiting for the reader's answer.
-    var waitingOnReader: Int { requests.filter(\.waiting).count }
-
-    /// The reader's answer to what the agent asked; the request goes back
-    /// to the agent. False, with requestError set, when it did not go.
-    func answerRequest(_ id: String, _ answer: String) async -> Bool {
-        let answer = answer.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !answer.isEmpty else { return false }
-        do {
-            _ = try await service.answerRequest(id: id, answer: answer)
-            requestError = nil
-            await refreshRequests()
-            return true
-        } catch {
-            requestError = "The sprite did not take the answer. Try again."
-            return false
-        }
-    }
-
-    /// While a request is in the agent's hands, or waits on the device for
-    /// the sprite, the app checks back on its own, card open or not, so
-    /// the request goes and the reader hears when it is done.
-    private func watchRequests() {
-        guard !openRequests.isEmpty || !queued.isEmpty, requestPoller == nil else { return }
-        requestPoller = Task { [weak self] in
-            guard let self else { return }
-            try? await Task.sleep(nanoseconds: UInt64(self.requestPollInterval * 1_000_000_000))
-            self.requestPoller = nil
-            await self.refreshRequests()
-            await self.checkForBuild()
-        }
-    }
-
     /// Something the reader is waiting on: a primer or a book being
     /// written, a change request in the agent's hands.
-    var awaiting: Bool { !writing.isEmpty || !openRequests.isEmpty || !queued.isEmpty }
+    var awaiting: Bool { !writing.isEmpty || changes.awaiting }
 
     /// Whatever was being written at the last look and is done now gets
     /// a word to the reader; whatever is being written now is remembered.
@@ -364,7 +197,7 @@ final class Library: ObservableObject {
     /// next look asked for.
     func backgroundCheck() async {
         await refresh()
-        await refreshRequests()
+        await changes.refresh()
         scheduleBackgroundCheck()
     }
 
@@ -372,32 +205,9 @@ final class Library: ObservableObject {
     func resume() async {
         guard awaiting else { return }
         await refresh()
-        await refreshRequests()
+        await changes.refresh()
     }
 
-    /// Ask the server for its latest build and offer it if it is newer
-    /// than this one and finished; nothing to say otherwise.
-    func checkForBuild() async {
-        guard let latest = try? await service.latestBuild(), latest.status == "ready", latest.build > runningBuild else {
-            availableBuild = nil
-            return
-        }
-        availableBuild = latest
-    }
-
-    /// What a tap on Install opens: on iOS the server's install page in
-    /// Safari, whose one link is the itms-services link that has the
-    /// system install over this app (an app may not open that link
-    /// itself); on the Mac the zip itself.
-    var installURL: URL? {
-        guard let b = availableBuild, var base = URL(string: sync.baseURL) else { return nil }
-        #if targetEnvironment(macCatalyst)
-        base.append(path: b.macPath)
-        #else
-        base.append(path: b.installPath)
-        #endif
-        return base
-    }
 
     /// Per-subject caches live in Application Support, not Documents: they
     /// are rebuilt from the server and have no business in a backup.
@@ -426,7 +236,7 @@ final class Library: ObservableObject {
             saveShelfCache(shelf)
             // The server is back: whatever was marked up while it was away goes up.
             await session?.pushAnnotations()
-            await checkForBuild()
+            await changes.checkForBuild()
             await checkAlerts()
             checkFeeds()
         } catch {
@@ -679,7 +489,7 @@ final class Library: ObservableObject {
     func launch() async {
         await refresh()
         // A request left with the agent last time is watched again.
-        await refreshRequests()
+        await changes.refresh()
     }
 
     func open(_ id: String) async {
