@@ -385,21 +385,18 @@ final class Library: ObservableObject {
         availableBuild = latest
     }
 
-    /// What a tap on Install opens: on iOS the itms-services link that
-    /// has the system install over this app; on the Mac the zip itself.
+    /// What a tap on Install opens: on iOS the server's install page in
+    /// Safari, whose one link is the itms-services link that has the
+    /// system install over this app (an app may not open that link
+    /// itself); on the Mac the zip itself.
     var installURL: URL? {
         guard let b = availableBuild, var base = URL(string: sync.baseURL) else { return nil }
         #if targetEnvironment(macCatalyst)
         base.append(path: b.macPath)
-        return base
         #else
-        base.append(path: b.manifestPath)
-        var c = URLComponents()
-        c.scheme = "itms-services"
-        c.host = ""
-        c.queryItems = [URLQueryItem(name: "action", value: "download-manifest"), URLQueryItem(name: "url", value: base.absoluteString)]
-        return c.url
+        base.append(path: b.installPath)
         #endif
+        return base
     }
 
     /// Per-subject caches live in Application Support, not Documents: they

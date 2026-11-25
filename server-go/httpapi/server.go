@@ -521,6 +521,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /alerts", s.handleAlertPost)
 	mux.HandleFunc("GET /alerts", s.handleAlertList)
 	mux.HandleFunc("GET /builds/{project}/latest", s.handleBuildLatest)
+	mux.HandleFunc("GET /builds/{project}/{token}/install", s.handleBuildInstallPage)
 	mux.HandleFunc("GET /builds/{project}/{token}/{file}", s.handleBuildFile)
 	mux.HandleFunc("GET /documents/{doc}", s.handleDocumentGet)
 	mux.HandleFunc("GET /documents/{doc}/file", s.handleDocumentFile)

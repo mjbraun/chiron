@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"encoding/json"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -91,5 +92,49 @@ func TestNoBuildYetIsSaidPlainly(t *testing.T) {
 	s.buildsDir = t.TempDir()
 	if w := do(t, s, "GET", "/builds/chiron/latest", "", "sekrit"); w.Code != 404 {
 		t.Errorf("no build: %d %s", w.Code, w.Body)
+	}
+}
+
+// iOS lets Safari open an itms-services link and refuses it to an app, so
+// Install opens a page at the build's token instead: open like the
+// manifest, naming the build, with the install link as its one button.
+func TestAnInstallPageAtTheTokenOpensTheManifestInSafari(t *testing.T) {
+	builds := t.TempDir()
+	token := strings.Repeat("ab", 32)
+	dir := filepath.Join(builds, "chiron", token)
+	os.MkdirAll(dir, 0o755)
+	os.WriteFile(filepath.Join(dir, "build.json"), []byte(`{"id":"20260919-1","project":"chiron","token":"`+token+`","commit":"c97416a","version":"2026.9.19","build":295,"status":"ready","files":["build.json","manifest.plist","Chiron.ipa"]}`), 0o644)
+	os.WriteFile(filepath.Join(dir, "manifest.plist"), []byte("<plist/>"), 0o644)
+	os.Symlink(token, filepath.Join(builds, "chiron", "latest"))
+	s := newServer(t, "sekrit")
+	s.buildsDir = builds
+
+	w := do(t, s, "GET", "/builds/chiron/latest", "", "sekrit")
+	var latest struct {
+		Install string `json:"install_path"`
+	}
+	json.Unmarshal(w.Body.Bytes(), &latest)
+	if latest.Install != "/builds/chiron/"+token+"/install" {
+		t.Fatalf("install_path = %q", latest.Install)
+	}
+
+	r := httptest.NewRequest("GET", "https://book.example"+latest.Install, nil)
+	r.Header.Set("X-Forwarded-Proto", "https")
+	w = httptest.NewRecorder()
+	s.Handler().ServeHTTP(w, r)
+	body := w.Body.String()
+	if w.Code != 200 || !strings.HasPrefix(w.Header().Get("Content-Type"), "text/html") {
+		t.Fatalf("install page: %d %s %s", w.Code, w.Header().Get("Content-Type"), body)
+	}
+	want := `href="itms-services://?action=download-manifest&amp;url=https://book.example/builds/chiron/` + token + `/manifest.plist"`
+	if !strings.Contains(body, want) || !strings.Contains(body, "Chiron 2026.9.19 (295)") || !strings.Contains(body, "c97416a") {
+		t.Errorf("the page links the manifest at this host and names the build:\n%s", body)
+	}
+	// Open like the manifest; nothing at a wrong token or project.
+	if w := do(t, s, "GET", "/builds/chiron/"+strings.Repeat("cd", 32)+"/install", "", ""); w.Code == 200 {
+		t.Error("a page for a build that is not there")
+	}
+	if w := do(t, s, "GET", "/builds/stylish/"+token+"/install", "", ""); w.Code == 200 {
+		t.Error("a page under another project")
 	}
 }

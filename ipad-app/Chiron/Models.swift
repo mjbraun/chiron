@@ -1078,11 +1078,15 @@ struct AppBuild: Codable, Equatable {
     var commit: String
     var status: String
     var manifestPath: String
+    /// The page whose one link installs the build: iOS lets Safari open
+    /// an itms-services link and refuses it to an app.
+    var installPath: String
     var macPath: String
 
     enum CodingKeys: String, CodingKey {
         case version, build, commit, status
         case manifestPath = "manifest_path"
+        case installPath = "install_path"
         case macPath = "mac_path"
     }
 
