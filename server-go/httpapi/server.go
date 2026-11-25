@@ -74,10 +74,14 @@ type Config struct {
 	// RequestsDir holds change requests from the app for the agent;
 	// empty means <parent>/state/requests.
 	RequestsDir string `yaml:"requests_dir"`
-	// BuildsDir holds app builds the MacBook made, one directory per
-	// build named by its token, `latest` a link to the current one;
-	// empty means <parent>/builds.
+	// BuildsDir holds app builds the build Mac made, a directory per
+	// project, under it one per build named by its token and `latest` a
+	// link to the current one; empty means <parent>/builds.
 	BuildsDir string `yaml:"builds_dir"`
+	// Projects are the apps whose change requests this server takes and
+	// whose builds it offers (SPRITE-DEV-PLAN.md phase H); the agent
+	// reads the same entries. A request or build route names one.
+	Projects map[string]devagent.Project `yaml:"projects"`
 	// Grade all free-text items of a check in one model call. Off by default:
 	// the per-item path is the one verified end to end, and a check is the
 	// moment a learner is most exposed to a regression.
@@ -177,8 +181,12 @@ type Server struct {
 	root string // directory config.yaml lives in
 	// buildsDir is where app builds are offered from (Config.BuildsDir resolved).
 	buildsDir string
-	// requests is the change-request queue the app fills and the agent drains.
-	requests *devreq.Store
+	// requestsDir holds the change-request queues the apps fill and the
+	// agent drains, one per project under it; requests are the queues
+	// opened so far.
+	requestsDir string
+	requestsMu  sync.Mutex
+	requests    map[string]*devreq.Store
 	// transcribe overrides the ink vision transcriber; tests inject one.
 	transcribe func(hint string, png []byte) (string, error)
 	chain      llm.Chain
@@ -251,7 +259,8 @@ func New(cfg *Config, root string) (*Server, error) {
 		cfg:            cfg,
 		root:           root,
 		buildsDir:      buildsRoot(cfg, root),
-		requests:       devreq.Open(requestsRoot(cfg, root)),
+		requestsDir:    requestsRoot(cfg, root),
+		requests:       map[string]*devreq.Store{},
 		token:          token,
 		authorizedKeys: strings.TrimSpace(os.Getenv("CHIRON_AUTHORIZED_KEYS")),
 		hub:            agent.NewHub(),
@@ -505,14 +514,14 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /readings/{id}/refetch", s.handleReadingRefetch)
 	mux.HandleFunc("GET /readings/{id}/assets", s.handleReadingAssetList)
 	mux.HandleFunc("GET /readings/{id}/assets/{name}", s.handleReadingAsset)
-	mux.HandleFunc("POST /dev/requests", s.handleRequestCreate)
-	mux.HandleFunc("GET /dev/requests", s.handleRequestList)
-	mux.HandleFunc("GET /dev/requests/{id}", s.handleRequestGet)
-	mux.HandleFunc("POST /dev/requests/{id}/answer", s.handleRequestAnswer)
+	mux.HandleFunc("POST /dev/{project}/requests", s.handleRequestCreate)
+	mux.HandleFunc("GET /dev/{project}/requests", s.handleRequestList)
+	mux.HandleFunc("GET /dev/{project}/requests/{id}", s.handleRequestGet)
+	mux.HandleFunc("POST /dev/{project}/requests/{id}/answer", s.handleRequestAnswer)
 	mux.HandleFunc("POST /alerts", s.handleAlertPost)
 	mux.HandleFunc("GET /alerts", s.handleAlertList)
-	mux.HandleFunc("GET /builds/latest", s.handleBuildLatest)
-	mux.HandleFunc("GET /builds/{token}/{file}", s.handleBuildFile)
+	mux.HandleFunc("GET /builds/{project}/latest", s.handleBuildLatest)
+	mux.HandleFunc("GET /builds/{project}/{token}/{file}", s.handleBuildFile)
 	mux.HandleFunc("GET /documents/{doc}", s.handleDocumentGet)
 	mux.HandleFunc("GET /documents/{doc}/file", s.handleDocumentFile)
 	mux.HandleFunc("PUT /documents/{doc}/position", s.handleDocumentPosition)

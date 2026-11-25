@@ -74,7 +74,7 @@ private final class StubServer: URLProtocol {
     static let host = "stub.test"
     static let answers: [String: (Int, String)] = [
         "/health": (200, #"{"ok":true,"llm":{"connected":true}}"#),
-        "/builds/latest": (404, #"{"error":"no build yet"}"#),
+        "/builds/chiron/latest": (404, #"{"error":"no build yet"}"#),
     ]
 
     override class func canInit(with request: URLRequest) -> Bool { request.url?.host == host }

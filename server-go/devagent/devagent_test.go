@@ -3,6 +3,8 @@ package devagent
 import (
 	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -11,14 +13,19 @@ import (
 	"github.com/mjbraun/chiron/server/llm"
 )
 
-// A scripted stand-in for git, claude, make: records every call, answers
-// from a table keyed by the command's first words.
+// A scripted stand-in for git, claude, make, ssh: records every call,
+// answers from a table keyed by the command's first words. A key in
+// `series` answers each call in turn (the last entry again after that);
+// a value beginning "!" fails with the rest as output.
 type fakeExec struct {
 	calls  []string
-	answer map[string]string // "git log" -> output; "!make test" -> fails with that output
-	stream []string          // claude's stream-json lines
-	pause  time.Duration     // how long claude takes
-	argv   [][]string        // every Stream call's arguments
+	answer map[string]string   // "git log" -> output; "!make test" -> fails with that output
+	series map[string][]string // "ssh build" -> one answer per call
+	seen   map[string]int
+	stream []string // claude's stream-json lines
+	pause  time.Duration
+	argv   [][]string // every Stream call's arguments
+	saved  []string   // every path Save wrote
 }
 
 func (f *fakeExec) key(name string, args []string) string {
@@ -29,54 +36,128 @@ func (f *fakeExec) key(name string, args []string) string {
 	if name == "git" && len(args) > 2 && args[0] == "-C" {
 		k = "git " + args[2]
 	}
+	if name == "ssh" && len(args) > 1 {
+		k = "ssh " + args[1]
+		if args[1] == "fetch" && len(args) > 4 {
+			k += " " + args[4]
+		}
+	}
 	return k
+}
+
+func (f *fakeExec) lookup(k string) (string, error) {
+	if f.seen == nil {
+		f.seen = map[string]int{}
+	}
+	n := f.seen[k]
+	f.seen[k]++
+	var out string
+	var ok bool
+	if s, has := f.series[k]; has && len(s) > 0 {
+		if n >= len(s) {
+			n = len(s) - 1
+		}
+		out, ok = s[n], true
+	} else if out, ok = f.answer["!"+k]; ok {
+		out = "!" + out
+	} else {
+		out = f.answer[k]
+	}
+	if strings.HasPrefix(out, "!") {
+		return out[1:], fmt.Errorf("%s failed", k)
+	}
+	return out, nil
 }
 
 func (f *fakeExec) Run(dir, name string, args ...string) (string, error) {
 	f.calls = append(f.calls, strings.TrimSpace(name+" "+strings.Join(args, " ")))
-	k := f.key(name, args)
-	if out, ok := f.answer["!"+k]; ok {
-		return out, fmt.Errorf("%s failed", k)
-	}
-	return f.answer[k], nil
+	return f.lookup(f.key(name, args))
 }
 
 func (f *fakeExec) Stream(dir, name string, args []string, onLine func(string)) error {
 	f.calls = append(f.calls, name+" ...")
 	f.argv = append(f.argv, args)
 	time.Sleep(f.pause)
-	for _, l := range f.stream {
+	lines := f.stream
+	if s, has := f.series["claude"]; has && len(s) > 0 {
+		n := len(f.argv) - 1
+		if n >= len(s) {
+			n = len(s) - 1
+		}
+		lines = []string{s[n]}
+	}
+	for _, l := range lines {
 		onLine(l)
 	}
 	return nil
 }
 
-func (f *fakeExec) did(prefix string) bool {
-	for _, c := range f.calls {
+func (f *fakeExec) Save(dir, path, name string, args ...string) error {
+	f.calls = append(f.calls, "save "+filepath.Base(path))
+	out, err := f.lookup("save " + filepath.Base(path))
+	if err != nil {
+		return err
+	}
+	f.saved = append(f.saved, path)
+	return os.WriteFile(path, []byte(out), 0o644)
+}
+
+func (f *fakeExec) did(prefix string) bool { return f.index(prefix) >= 0 }
+
+func (f *fakeExec) index(prefix string) int {
+	for i, c := range f.calls {
 		if strings.HasPrefix(c, prefix) {
-			return true
+			return i
 		}
 	}
-	return false
+	return -1
+}
+
+const token = "abababababababababababababababababababababababababababababababab"
+
+var chironProject = Project{
+	Repo: "/repo", Test: "make test", Deploy: "make deploy",
+	DeployPaths: []string{"server-go/", "corpus/", "corpus-v2/"},
+	AppPaths:    []string{"ipad-app/"},
+	Brief:       Brief{Name: "Chiron", ReadFirst: []string{"CLAUDE.md", "LESSONS.md"}, QuickCheck: "go test ./<package>, or node scripts/test-book-js.mjs for the page script"},
 }
 
 func agent(t *testing.T, x *fakeExec) (*Agent, *devreq.Store) {
-	store := devreq.Open(t.TempDir())
-	served := t.TempDir()
-	return &Agent{Repo: "/repo", Work: "/work", Served: served, Store: store, Model: "claude-fable-5-1", Exec: x}, store
+	root := t.TempDir()
+	a := &Agent{
+		Projects:    map[string]Project{"chiron": chironProject},
+		Work:        filepath.Join(root, "work"),
+		RequestsDir: filepath.Join(root, "requests"),
+		BuildsDir:   filepath.Join(root, "builds"),
+		Mac:         "macbook",
+		Model:       "claude-fable-5-1", Exec: x,
+	}
+	return a, a.Store("chiron")
+}
+
+// What the Mac answers for a build that went through.
+func macAnswers(x *fakeExec, number int) {
+	if x.answer == nil {
+		x.answer = map[string]string{}
+	}
+	x.answer["ssh build"] = "==> build 20260920-120000-abc123 of chiron req/x (abc123, #310) into /Users/m/builds/chiron/20260920-120000-abc123\n==> done: 12M IPA\n20260920-120000-abc123\n"
+	x.answer["ssh fetch build.json"] = fmt.Sprintf(`{"id":"20260920-120000-abc123","project":"chiron","token":"%s","status":"ready","version":"2026.9.20","build":%d,"files":["build.json","build.log","manifest.plist","Chiron.ipa","Chiron-mac.zip"]}`, token, number)
+	for _, f := range []string{"build.json", "build.log", "manifest.plist", "Chiron.ipa", "Chiron-mac.zip"} {
+		x.answer["save "+f] = "content of " + f
+	}
 }
 
 // The happy path: the agent works in a worktree off main, commits, the
-// suite passes, main moves, the app changed so a build is made, and the
+// suite passes on the sprite, the app changed so the Mac builds and
+// tests the branch, main moves only then, the build comes over, and the
 // request ends ready with the agent's summary and the build.
 func TestARequestBecomesACommitAndABuild(t *testing.T) {
 	x := &fakeExec{
 		answer: map[string]string{
-			"git log":        "abc123 A thicker pen\n",
-			"git diff":       "ipad-app/Chiron/Palette.swift\nipad-app/ChironTests/PaletteTests.swift\n",
-			"git rev-parse":  "abc123\n",
-			"git status":     "",
-			"make app-build": "build 20260920-1 ready 2026.9.20 (310)\n",
+			"git log":       "abc123 A thicker pen\n",
+			"git diff":      "ipad-app/Chiron/Palette.swift\nipad-app/ChironTests/PaletteTests.swift\n",
+			"git rev-parse": "abc123\n",
+			"git status":    "",
 		},
 		stream: []string{
 			`{"type":"assistant","message":{"content":[{"type":"text","text":"Reading Palette.swift to find the pen width."}]}}`,
@@ -84,8 +165,8 @@ func TestARequestBecomesACommitAndABuild(t *testing.T) {
 			`{"type":"result","subtype":"success","result":"Widened the pen from 2.7 to 3.5 and covered it in PaletteTests."}`,
 		},
 	}
+	macAnswers(x, 310)
 	a, store := agent(t, x)
-	writeBuild(t, a.Served, `{"version":"2026.9.20","build":310,"token":"`+strings.Repeat("ab", 32)+`","status":"ready"}`)
 	r, _ := store.Create("the pen is too thin", json.RawMessage(`{"screen":"reading"}`), []byte("PNG"))
 
 	took, err := a.Once()
@@ -99,17 +180,37 @@ func TestARequestBecomesACommitAndABuild(t *testing.T) {
 	if got.Summary != "Widened the pen from 2.7 to 3.5 and covered it in PaletteTests." || got.Commit != "abc123" {
 		t.Errorf("summary %q commit %q", got.Summary, got.Commit)
 	}
-	if got.Build == nil || got.Build.Number != 310 || got.Build.Version != "2026.9.20" {
+	if got.Build == nil || got.Build.Number != 310 || got.Build.Version != "2026.9.20" || got.Build.Token != token {
 		t.Errorf("build = %+v", got.Build)
 	}
-	if !x.did("git -C /repo worktree add") || !x.did("claude") || !x.did("make test") || !x.did("git -C /repo merge --ff-only req/"+r.ID) || !x.did("make app-build") {
+	wt := filepath.Join(a.Work, "chiron", r.ID)
+	if !x.did("git -C /repo worktree add -B req/"+r.ID+" "+wt) || !x.did("claude") || !x.did("make test") {
 		t.Errorf("calls: %v", x.calls)
 	}
-	if x.did("make deploy") {
-		t.Error("nothing in the server changed; no deploy")
+	// The Mac builds the branch, and main moves only after.
+	push, build, merge := x.index("git -C /repo push -q -f macbook req/"+r.ID), x.index("ssh macbook build chiron req/"+r.ID), x.index("git -C /repo merge --ff-only req/"+r.ID)
+	if push < 0 || build < 0 || merge < 0 || !(push < build && build < merge) {
+		t.Errorf("the Mac verifies before the merge: push %d build %d merge %d in %v", push, build, merge, x.calls)
+	}
+	if x.did("make deploy") || x.did("make app-build") {
+		t.Errorf("nothing in the server changed, and the agent builds through the Mac itself: %v", x.calls)
 	}
 	if !x.did("git -C /repo worktree remove") {
 		t.Error("the worktree is cleared after success")
+	}
+	// The build's files are under the project at its token, and latest points at it.
+	dir := filepath.Join(a.BuildsDir, "chiron", token)
+	for _, f := range []string{"manifest.plist", "Chiron.ipa", "Chiron-mac.zip", "build.json", "build.log"} {
+		if b, err := os.ReadFile(filepath.Join(dir, f)); err != nil || string(b) != "content of "+f {
+			t.Errorf("%s: %v %q", f, err, b)
+		}
+	}
+	if link, err := os.Readlink(filepath.Join(a.BuildsDir, "chiron", "latest")); err != nil || link != token {
+		t.Errorf("latest -> %q %v", link, err)
+	}
+	// The Mac's checkout follows main; the branch it built is not kept there.
+	if !x.did("git -C /repo push -q macbook main") || !x.did("git -C /repo push -q macbook --delete req/"+r.ID) {
+		t.Errorf("the Mac follows main: %v", x.calls)
 	}
 	joined := strings.Join(got.Log, "\n")
 	if !strings.Contains(joined, "Reading Palette.swift") {
@@ -120,7 +221,7 @@ func TestARequestBecomesACommitAndABuild(t *testing.T) {
 	}
 }
 
-// A server change is deployed and needs no app build.
+// A server change is deployed and needs no Mac at all.
 func TestAServerChangeIsDeployed(t *testing.T) {
 	x := &fakeExec{answer: map[string]string{
 		"git log": "def456 Detail is shorter\n", "git diff": "server-go/roles/capture.go\n", "git rev-parse": "def456\n",
@@ -129,31 +230,124 @@ func TestAServerChangeIsDeployed(t *testing.T) {
 	r, _ := store.Create("make detail shorter", nil, nil)
 	a.Once()
 	got, _ := store.Get(r.ID)
-	if got.Status != devreq.Ready || !x.did("make deploy") || x.did("make app-build") || got.Build != nil {
+	if got.Status != devreq.Ready || !x.did("make deploy") || x.did("ssh") || got.Build != nil {
 		t.Errorf("status %s build %+v calls %v", got.Status, got.Build, x.calls)
+	}
+	if !x.did("make test") {
+		t.Errorf("the sprite's suite runs: %v", x.calls)
 	}
 }
 
-// Once main has the change, a deploy or build that does not finish is
-// not the request's failure: it is merged, its worktree gone, and the
-// next request that gets through that step carries it to ready.
-func TestAMergedChangeIsCarriedByTheNextBuild(t *testing.T) {
+// The Mac turned the branch down: Claude Code gets the Mac's report
+// once, in the same worktree; a second red fails the request with the
+// worktree kept and main untouched.
+func TestAFailedMacBuildGoesBackToTheAgentOnce(t *testing.T) {
+	failed := "==> build 20260920-120000-abc123 of chiron req/x (abc123, #310) into /b\n==> tests: scripts/sim-run.sh fast ChironTests\n==> FAILED: tests (see build.log)\n"
+	x := &fakeExec{
+		answer: map[string]string{
+			"git log": "abc A thicker pen\n", "git diff": "ipad-app/Chiron/Palette.swift\n", "git rev-parse": "abc\n",
+			"ssh fetch build.log": "FAILED PaletteTests/testWidth :: XCTAssertEqual failed: 2.7 is not 3.5\n==> FAILED: tests (see build.log)\n",
+		},
+		series: map[string][]string{
+			"ssh build": {failed, "==> build 20260920-120100-def456 of chiron\n20260920-120100-def456\n"},
+			"claude": {
+				`{"type":"result","result":"Widened the pen."}`,
+				`{"type":"result","result":"Fixed the test's expected width."}`,
+			},
+		},
+	}
+	macAnswers(x, 311)
+	x.series["ssh build"] = []string{failed, "==> build 20260920-120100-def456 of chiron\n20260920-120100-def456\n"}
+	a, store := agent(t, x)
+	r, _ := store.Create("the pen is too thin", nil, nil)
+	a.Once()
+	got, _ := store.Get(r.ID)
+	if got.Status != devreq.Ready || got.Build == nil || got.Build.Number != 311 {
+		t.Fatalf("status %s reason %q build %+v log %v", got.Status, got.Reason, got.Build, got.Log)
+	}
+	if len(x.argv) != 2 {
+		t.Fatalf("claude ran %d times", len(x.argv))
+	}
+	second := x.argv[1][1]
+	if !strings.Contains(second, "XCTAssertEqual failed: 2.7 is not 3.5") || !strings.Contains(second, "turned it down") || !strings.Contains(second, "the pen is too thin") {
+		t.Errorf("the retry brief carries the Mac's report and the request:\n%s", second)
+	}
+	if x.seen["make test"] != 2 {
+		t.Errorf("the sprite's suite runs again after the fix: %d", x.seen["make test"])
+	}
+	if got.Summary != "Fixed the test's expected width." {
+		t.Errorf("summary %q", got.Summary)
+	}
+
+	// Red twice: failed, worktree kept, main untouched.
+	x = &fakeExec{
+		answer: map[string]string{
+			"git log": "abc A thicker pen\n", "git diff": "ipad-app/Chiron/Palette.swift\n",
+			"ssh fetch build.log": "FAILED PaletteTests/testWidth :: still wrong\n",
+		},
+		series: map[string][]string{"ssh build": {failed}},
+		stream: []string{`{"type":"result","result":"tried"}`},
+	}
+	a, store = agent(t, x)
+	r, _ = store.Create("the pen is too thin", nil, nil)
+	a.Once()
+	got, _ = store.Get(r.ID)
+	if got.Status != devreq.Failed || !strings.Contains(got.Reason, "still wrong") || !strings.Contains(got.Reason, "again") {
+		t.Errorf("status %s reason %q", got.Status, got.Reason)
+	}
+	if x.did("git -C /repo merge") || x.did("git -C /repo worktree remove") || len(x.argv) != 2 {
+		t.Errorf("no merge, worktree kept, two tries: %v", x.calls)
+	}
+}
+
+// A Mac that cannot be reached is not the change's fault, and not a
+// reason to merge an unverified app change either: the request fails
+// with the reason, and the worktree keeps the work.
+func TestAnUnreachableMacFailsTheRequestWithoutAMerge(t *testing.T) {
+	x := &fakeExec{answer: map[string]string{
+		"git log": "abc A thicker pen\n", "git diff": "ipad-app/Chiron/Palette.swift\n",
+		"!git push": "ssh: connect to host 100.83.125.48 port 22: Operation timed out\nfatal: Could not read from remote repository.\n",
+	}, stream: []string{`{"type":"result","result":"done"}`}}
+	a, store := agent(t, x)
+	r, _ := store.Create("the pen is too thin", nil, nil)
+	a.Once()
+	got, _ := store.Get(r.ID)
+	if got.Status != devreq.Failed || !strings.Contains(got.Reason, "build Mac") || x.did("git -C /repo merge") || x.did("git -C /repo worktree remove") {
+		t.Errorf("status %s reason %q calls %v", got.Status, got.Reason, x.calls)
+	}
+
+	// With no Mac configured at all, an app change cannot be verified.
+	x = &fakeExec{answer: map[string]string{"git log": "abc x\n", "git diff": "ipad-app/x.swift\n"}, stream: []string{`{"type":"result","result":"done"}`}}
+	a, store = agent(t, x)
+	a.Mac = ""
+	r, _ = store.Create("anything in the app", nil, nil)
+	a.Once()
+	if got, _ := store.Get(r.ID); got.Status != devreq.Failed || !strings.Contains(got.Reason, "no build Mac") || x.did("git -C /repo merge") {
+		t.Errorf("status %s reason %q", got.Status, got.Reason)
+	}
+}
+
+// Once main has the change, a deploy or a fetch of the build that does
+// not finish is not the request's failure: it is merged, its worktree
+// gone, and the next request that gets through that step carries it.
+func TestAMergedChangeIsCarriedByTheNextOneThrough(t *testing.T) {
 	x := &fakeExec{answer: map[string]string{
 		"git log": "abc A thicker pen\n", "git diff": "ipad-app/Chiron/Palette.swift\n", "git rev-parse": "abc\n",
-		"!make app-build": "==> archive for iOS\n==> FAILED: archive\n",
 	}, stream: []string{`{"type":"result","result":"done"}`}}
+	macAnswers(x, 310)
+	x.answer["!save Chiron.ipa"] = "ssh: connection reset"
 	a, store := agent(t, x)
 	first, _ := store.Create("the pen is too thin", nil, nil)
 	a.Once()
 	got, _ := store.Get(first.ID)
-	if got.Status != devreq.Merged || got.Pending != "app-build" || got.Commit != "abc" || !strings.Contains(got.Reason, "FAILED: archive") {
+	if got.Status != devreq.Merged || got.Pending != "app-build" || got.Commit != "abc" || !strings.Contains(got.Reason, "Chiron.ipa") {
 		t.Fatalf("status %s pending %q commit %q reason %q", got.Status, got.Pending, got.Commit, got.Reason)
 	}
 	if !x.did("git -C /repo worktree remove") || !x.did("git -C /repo branch -D") {
 		t.Errorf("main has the change; nothing to keep: %v", x.calls)
 	}
 
-	// A server change is deployed and builds no app: the first still waits.
+	// A server change is deployed and brings no build: the first still waits.
 	x = &fakeExec{answer: map[string]string{
 		"git log": "def Shorter detail\n", "git diff": "server-go/roles/capture.go\n", "git rev-parse": "def\n",
 	}, stream: []string{`{"type":"result","result":"done"}`}}
@@ -167,13 +361,12 @@ func TestAMergedChangeIsCarriedByTheNextBuild(t *testing.T) {
 		t.Errorf("second: %s %q", got.Status, got.Reason)
 	}
 
-	// The next app build carries it.
+	// The next app build that comes over carries it.
 	x = &fakeExec{answer: map[string]string{
 		"git log": "ghi A redder pen\n", "git diff": "ipad-app/Chiron/Palette.swift\n", "git rev-parse": "ghi\n",
-		"make app-build": "build 20260920-2 ready 2026.9.20 (311)\n",
 	}, stream: []string{`{"type":"result","result":"done"}`}}
+	macAnswers(x, 311)
 	a.Exec = x
-	writeBuild(t, a.Served, `{"version":"2026.9.20","build":311,"token":"`+strings.Repeat("ab", 32)+`","status":"ready"}`)
 	third, _ := store.Create("make the pen red", nil, nil)
 	a.Once()
 	got, _ = store.Get(first.ID)
@@ -181,7 +374,7 @@ func TestAMergedChangeIsCarriedByTheNextBuild(t *testing.T) {
 		t.Errorf("carried: %s pending %q build %+v", got.Status, got.Pending, got.Build)
 	}
 	if !strings.Contains(strings.Join(got.Log, "\n"), third.ID) {
-		t.Errorf("the log says which build carried it: %v", got.Log)
+		t.Errorf("the log says which request carried it: %v", got.Log)
 	}
 
 	// A deploy that fails after the merge waits for the next deploy.
@@ -192,7 +385,7 @@ func TestAMergedChangeIsCarriedByTheNextBuild(t *testing.T) {
 	a.Exec = x
 	fourth, _ := store.Create("shorter still", nil, nil)
 	a.Once()
-	if got, _ = store.Get(fourth.ID); got.Status != devreq.Merged || got.Pending != "deploy" || x.did("make app-build") {
+	if got, _ = store.Get(fourth.ID); got.Status != devreq.Merged || got.Pending != "deploy" || x.did("ssh") {
 		t.Errorf("deploy failure: %s pending %q", got.Status, got.Pending)
 	}
 }
@@ -222,27 +415,60 @@ func TestFailuresAreSaidAndTheWorktreeKept(t *testing.T) {
 	}
 }
 
-// The brief the agent works from names the request, the app's state,
-// the screenshot and the rules.
-func TestTheBriefCarriesWhatTheAgentNeeds(t *testing.T) {
-	a, store := agent(t, &fakeExec{})
-	r, _ := store.Create("the pen is too thin", json.RawMessage(`{"screen":"reading","unit":"u3"}`), []byte("PNG"))
-	p := a.prompt(r)
-	for _, want := range []string{"the pen is too thin", `"unit":"u3"`, r.Screenshot, "LESSONS.md", "Do not run the whole suite", "git commit", "push"} {
-		if !strings.Contains(p, want) {
-			t.Errorf("brief lacks %q:\n%s", want, p)
-		}
+// A second project has its own queue, worktrees, repo, brief and build
+// tree; the oldest request of either is taken first; a project with no
+// tests on the sprite and no server skips both.
+func TestASecondProjectIsServedFromItsOwnQueue(t *testing.T) {
+	x := &fakeExec{answer: map[string]string{
+		"git log": "s1 A sizes column\n", "git diff": "Stylish/Views/Sizes.swift\n", "git rev-parse": "s1\n",
+	}, stream: []string{`{"type":"result","result":"Added the column."}`}}
+	macAnswers(x, 12)
+	x.answer["ssh fetch build.json"] = fmt.Sprintf(`{"id":"20260920-120000-abc123","project":"stylish","token":"%s","status":"ready","version":"2026.9.20","build":12,"files":["build.json","manifest.plist","Stylish.ipa","Stylish-mac.zip"]}`, token)
+	x.answer["save Stylish.ipa"], x.answer["save Stylish-mac.zip"] = "ipa", "zip"
+	a, chiron := agent(t, x)
+	a.Projects["stylish"] = Project{
+		Repo: "/stylish", AppPaths: []string{"Stylish/", "StylishCore/", "project.yml"},
+		Brief: Brief{Name: "Stylish", ReadFirst: []string{"README.md"}},
+	}
+	stylish := a.Store("stylish")
+	s, _ := stylish.Create("add a sizes column", nil, nil)
+	time.Sleep(10 * time.Millisecond)
+	c, _ := chiron.Create("the pen is too thin", nil, nil)
+
+	a.Once()
+	got, _ := stylish.Get(s.ID)
+	if got.Status != devreq.Ready || got.Build == nil || got.Build.Number != 12 {
+		t.Fatalf("stylish: %s %q %+v log %v", got.Status, got.Reason, got.Build, got.Log)
+	}
+	if later, _ := chiron.Get(c.ID); later.Status != devreq.Queued {
+		t.Errorf("the older request went first; chiron's is still %s", later.Status)
+	}
+	wt := filepath.Join(a.Work, "stylish", s.ID)
+	if !x.did("git -C /stylish worktree add -B req/"+s.ID+" "+wt) || !x.did("ssh macbook build stylish req/"+s.ID) {
+		t.Errorf("stylish's repo and project name: %v", x.calls)
+	}
+	if x.did("make test") || x.did("make deploy") {
+		t.Errorf("no tests on the sprite and no server for stylish: %v", x.calls)
+	}
+	if _, err := os.Stat(filepath.Join(a.BuildsDir, "stylish", token, "Stylish.ipa")); err != nil {
+		t.Errorf("the build is under its project: %v", err)
+	}
+	brief := x.argv[0][1]
+	if !strings.Contains(brief, "using Stylish on his iPad") || !strings.Contains(brief, "in the Stylish repo. Read README.md first") || strings.Contains(brief, "Chiron") || strings.Contains(brief, "whole suite") {
+		t.Errorf("the brief is Stylish's own:\n%s", brief)
 	}
 }
 
-func writeBuild(t *testing.T, served, buildJSON string) {
-	t.Helper()
-	dir := served + "/builds/latest"
-	if err := mkdirAll(dir); err != nil {
-		t.Fatal(err)
-	}
-	if err := writeFile(dir+"/build.json", buildJSON); err != nil {
-		t.Fatal(err)
+// The brief the agent works from names the request, the app's state,
+// the screenshot, the project and its rules.
+func TestTheBriefCarriesWhatTheAgentNeeds(t *testing.T) {
+	a, store := agent(t, &fakeExec{})
+	r, _ := store.Create("the pen is too thin", json.RawMessage(`{"screen":"reading","unit":"u3"}`), []byte("PNG"))
+	p := a.prompt(chironProject, store, r, "")
+	for _, want := range []string{"the pen is too thin", `"unit":"u3"`, r.Screenshot, "CLAUDE.md and LESSONS.md", "Do not run the whole suite (make test)", "go test ./<package>", "git commit", "push", "build Mac", "QUESTION:", "ANSWER:"} {
+		if !strings.Contains(p, want) {
+			t.Errorf("brief lacks %q:\n%s", want, p)
+		}
 	}
 }
 
@@ -302,16 +528,15 @@ func TestAnAnsweredRequestResumesWhereItStopped(t *testing.T) {
 	x := &fakeExec{answer: map[string]string{"git log": "abc A denser shelf\n", "git diff": "README.md\n", "git rev-parse": "abc\n"},
 		stream: []string{`{"type":"result","result":"Made the rows denser."}`}}
 	a, store := agent(t, x)
-	a.Work = t.TempDir()
 	r, _ := store.Create("make the shelf nicer", nil, nil)
-	if err := mkdirAll(a.Work + "/" + r.ID); err != nil {
+	if err := mkdirAll(filepath.Join(a.Work, "chiron", r.ID)); err != nil {
 		t.Fatal(err)
 	}
 	r.Status, r.Question = devreq.Waiting, "Denser rows, or covers?"
 	store.Save(r)
 	r, _ = store.Answer(r.ID, "Denser rows.")
 
-	brief := a.prompt(r)
+	brief := a.prompt(chironProject, store, r, "")
 	for _, want := range []string{"Denser rows, or covers?", "Denser rows.", "already"} {
 		if !strings.Contains(brief, want) {
 			t.Errorf("brief lacks %q:\n%s", want, brief)
@@ -324,15 +549,6 @@ func TestAnAnsweredRequestResumesWhereItStopped(t *testing.T) {
 	}
 	if x.did("git -C /repo worktree add") {
 		t.Errorf("the worktree it left is used again: %v", x.calls)
-	}
-}
-
-// The brief tells the agent how to ask.
-func TestTheBriefSaysHowToAsk(t *testing.T) {
-	a, store := agent(t, &fakeExec{})
-	r, _ := store.Create("make it nicer", nil, nil)
-	if p := a.prompt(r); !strings.Contains(p, "QUESTION:") {
-		t.Errorf("brief lacks the way to ask:\n%s", p)
 	}
 }
 

@@ -24,7 +24,7 @@ type Alert struct {
 const alertsKept = 50
 
 func (s *Server) alertsPath() string {
-	return filepath.Join(filepath.Dir(s.requests.Dir()), "alerts.json")
+	return filepath.Join(filepath.Dir(s.requestsDir), "alerts.json")
 }
 
 func (s *Server) readAlerts() []Alert {

@@ -3,10 +3,9 @@ package httpapi
 import (
 	"encoding/json"
 	"fmt"
+	"path/filepath"
 	"testing"
 	"time"
-
-	"github.com/mjbraun/chiron/server/devreq"
 )
 
 // A machine with something to say (Truman gone onto battery) posts it
@@ -14,7 +13,7 @@ import (
 // once.
 func TestAnAlertIsKeptAndListedSinceWhenAsked(t *testing.T) {
 	s := newServer(t, "sekrit")
-	s.requests = devreq.Open(t.TempDir())
+	s.requestsDir = filepath.Join(t.TempDir(), "requests")
 
 	if w := do(t, s, "POST", "/alerts", `{"source":"truman","text":" "}`, "sekrit"); w.Code != 422 {
 		t.Errorf("an empty alert: %d %s", w.Code, w.Body)
@@ -49,7 +48,7 @@ func TestAnAlertIsKeptAndListedSinceWhenAsked(t *testing.T) {
 // without end.
 func TestAlertsKeepTheNewestFifty(t *testing.T) {
 	s := newServer(t, "sekrit")
-	s.requests = devreq.Open(t.TempDir())
+	s.requestsDir = filepath.Join(t.TempDir(), "requests")
 	for i := 0; i < 55; i++ {
 		do(t, s, "POST", "/alerts", fmt.Sprintf(`{"source":"truman","text":"alert %d"}`, i), "sekrit")
 	}

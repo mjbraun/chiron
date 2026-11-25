@@ -10,15 +10,35 @@ import (
 	"github.com/mjbraun/chiron/server/devreq"
 )
 
-// "Request a change" (SPRITE-DEV-PLAN.md phase G): the app posts what it
-// wants changed with a picture of where it was; the agent on the sprite
-// takes it from the queue; the app reads the queue to show progress.
+// "Request a change" (SPRITE-DEV-PLAN.md phases G and H): an app posts
+// what it wants changed with a picture of where it was; the agent on the
+// sprite takes it from that project's queue; the app reads the queue to
+// show progress. Every project in the config has a queue of its own
+// under the requests root.
 
 func requestsRoot(cfg *Config, root string) string {
 	if cfg.RequestsDir != "" {
 		return resolve(root, cfg.RequestsDir)
 	}
 	return filepath.Join(filepath.Dir(root), "state", "requests")
+}
+
+// requestsFor is the queue of the project a route names; a project the
+// config does not know is a 404, written here.
+func (s *Server) requestsFor(w http.ResponseWriter, r *http.Request) (*devreq.Store, bool) {
+	name := r.PathValue("project")
+	if _, ok := s.cfg.Projects[name]; !ok {
+		writeError(w, http.StatusNotFound, "no project %q here", name)
+		return nil, false
+	}
+	s.requestsMu.Lock()
+	defer s.requestsMu.Unlock()
+	st, ok := s.requests[name]
+	if !ok {
+		st = devreq.Open(filepath.Join(s.requestsDir, name))
+		s.requests[name] = st
+	}
+	return st, true
 }
 
 type changeRequest struct {
@@ -30,8 +50,12 @@ type changeRequest struct {
 	ScreenshotB64 string          `json:"screenshot_png_b64,omitempty"`
 }
 
-// POST /dev/requests
+// POST /dev/{project}/requests
 func (s *Server) handleRequestCreate(w http.ResponseWriter, r *http.Request) {
+	store, ok := s.requestsFor(w, r)
+	if !ok {
+		return
+	}
 	var in changeRequest
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<20)).Decode(&in); err != nil {
 		writeError(w, http.StatusBadRequest, "bad request body: %v", err)
@@ -45,7 +69,7 @@ func (s *Server) handleRequestCreate(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	req, err := s.requests.CreateOnce(in.ClientID, in.Text, in.State, png)
+	req, err := store.CreateOnce(in.ClientID, in.Text, in.State, png)
 	if err != nil {
 		writeError(w, http.StatusUnprocessableEntity, "%v", err)
 		return
@@ -53,9 +77,13 @@ func (s *Server) handleRequestCreate(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, req)
 }
 
-// GET /dev/requests
+// GET /dev/{project}/requests
 func (s *Server) handleRequestList(w http.ResponseWriter, r *http.Request) {
-	list, err := s.requests.List()
+	store, ok := s.requestsFor(w, r)
+	if !ok {
+		return
+	}
+	list, err := store.List()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "requests: %v", err)
 		return
@@ -63,9 +91,13 @@ func (s *Server) handleRequestList(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, list)
 }
 
-// GET /dev/requests/{id}
+// GET /dev/{project}/requests/{id}
 func (s *Server) handleRequestGet(w http.ResponseWriter, r *http.Request) {
-	req, err := s.requests.Get(r.PathValue("id"))
+	store, ok := s.requestsFor(w, r)
+	if !ok {
+		return
+	}
+	req, err := store.Get(r.PathValue("id"))
 	if err != nil {
 		writeError(w, http.StatusNotFound, "%v", err)
 		return
@@ -73,8 +105,13 @@ func (s *Server) handleRequestGet(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, req)
 }
 
-// POST /dev/requests/{id}/answer: Matt's answer to what the agent asked.
+// POST /dev/{project}/requests/{id}/answer: Matt's answer to what the
+// agent asked.
 func (s *Server) handleRequestAnswer(w http.ResponseWriter, r *http.Request) {
+	store, ok := s.requestsFor(w, r)
+	if !ok {
+		return
+	}
 	var in struct {
 		Answer string `json:"answer"`
 	}
@@ -82,7 +119,7 @@ func (s *Server) handleRequestAnswer(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "bad request body: %v", err)
 		return
 	}
-	req, err := s.requests.Answer(r.PathValue("id"), in.Answer)
+	req, err := store.Answer(r.PathValue("id"), in.Answer)
 	switch {
 	case errors.Is(err, devreq.ErrNotFound):
 		writeError(w, http.StatusNotFound, "%v", err)

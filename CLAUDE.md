@@ -35,22 +35,27 @@ You are on the machine that serves the book. Facts that matter:
 - Never push to GitHub unless Matt asks in the conversation, even though
   the credential here allows it.
 - `chiron-dev-agent` (a service; `make deploy-agent`) takes change
-  requests the app sends (`state/requests/`) and runs Claude Code on them
-  in a worktree under `~/src/work`, then `make test`, fast-forwards
-  `main`, `make deploy` if the server changed, `make app-build` if the
-  app did. Matt's tap on "Request a change" is the permission for that
-  deploy. A failed request keeps its worktree for a person; `git
-  worktree list` shows them. Once `main` has the change a deploy or app
-  build that fails leaves the request `merged` (with `pending`: `deploy`
-  or `app-build`), worktree gone; the next request that gets through
-  that step carries every merged one to `ready`. When Claude Code would be guessing it ends
+  requests the apps send (`state/requests/<project>/`, one project per
+  entry in `config.yaml`'s `projects:`) and runs Claude Code on them in
+  a worktree under `~/src/work/<project>`, then the project's test
+  command, then, if the app changed, has the build Mac build and test
+  the branch (`ssh macbook build <project> <branch>`) with one retry
+  through Claude Code on red; only then fast-forwards `main`, runs the
+  project's deploy if its server changed, and fetches the build under
+  `builds/<project>/`. Matt's tap on "Request a change" is the permission
+  for that deploy. A failed request keeps its worktree for a person; `git
+  worktree list` in the project's repo shows them. Once `main` has the
+  change a deploy or a build fetch that fails leaves the request `merged`
+  (with `pending`: `deploy` or `app-build`), worktree gone; the next
+  request that gets through that step carries every merged one to
+  `ready`. When Claude Code would be guessing it ends
   with `QUESTION: ...`; the request waits (status `waiting`, the
   wrench fills orange), Matt answers in the requests card (`POST
-  /dev/requests/{id}/answer`), and the request is queued again into the
+  /dev/{project}/requests/{id}/answer`), and the request is queued again into the
   same worktree with the questions and answers in its brief. A request that was a question ends with `ANSWER: ...`: the request is
   `answered`, nothing is changed, and its worktree goes. While it works a request, the agent holds
   the sprite awake with a runtime task (`sprite-env curl /v1/tasks`
-  lists it as `request-<id>`); nothing else keeps a sprite from pausing
+  lists it as `request-<project>-<id>`); nothing else keeps a sprite from pausing
   when no one is connected.
 
 ## Everywhere

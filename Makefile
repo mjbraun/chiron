@@ -50,8 +50,9 @@ deploy-gate:
 	mv $(SERVED)/bin/chiron-gate.new $(SERVED)/bin/chiron-gate
 	sprite-env services restart chiron-gate
 
-# The app, built and signed on the MacBook by apple-build
-# (~/dev/mjbraun/apple-build; SPRITE-DEV-PLAN.md phases E and H1):
+# Chiron built and signed on the MacBook by apple-build by hand
+# (~/dev/mjbraun/apple-build; SPRITE-DEV-PLAN.md phases E and H). The
+# agent does the same itself for a request, before it merges:
 # push main there, build it, bring the build back under the served
 # tree's builds/<token>/, where the gate offers it to the devices.
 app-build:
@@ -60,14 +61,15 @@ app-build:
 	  case "$$id" in ""|"==>"*) echo "the build on the MacBook failed:"; echo "$$out" | tail -15; exit 1;; esac; \
 	  json=$$(ssh macbook fetch chiron $$id build.json) && \
 	  token=$$(echo "$$json" | python3 -c 'import json,sys; print(json.load(sys.stdin)["token"])') && \
-	  dir=$(SERVED)/builds/$$token && mkdir -p $$dir && \
+	  dir=$(SERVED)/builds/chiron/$$token && mkdir -p $$dir && \
 	  for f in $$(echo "$$json" | python3 -c 'import json,sys; print(" ".join(json.load(sys.stdin)["files"]))'); do ssh macbook fetch chiron $$id $$f > $$dir/$$f; done && \
-	  ln -sfn $$token $(SERVED)/builds/latest && \
+	  ln -sfn $$token $(SERVED)/builds/chiron/latest && \
 	  python3 -c 'import json,sys; b=json.load(open(sys.argv[1])); print("build", b["id"], b["status"], b["version"], "(%d)" % b["build"], "tests", b.get("tests"))' $$dir/build.json
 
-# The development agent (SPRITE-DEV-PLAN.md phase G) as a service: it
-# needs the toolchain and claude on its PATH, and runs as the sprite user
-# whose Claude Code login and MacBook key it uses.
+# The development agent (SPRITE-DEV-PLAN.md phases G and H) as a service:
+# it serves every project in config.yaml's projects:, needs the toolchain
+# and claude on its PATH, and runs as the sprite user whose Claude Code
+# login and MacBook key it uses.
 # Claude Code on the sprite signs in with the same token the book server
 # holds (its login of its own expires); the token is read from the
 # server's service definition here and never printed. The service is
@@ -79,7 +81,7 @@ deploy-agent:
 	[ -n "$$token" ] || { echo "chiron-server carries no ANTHROPIC_AUTH_TOKEN" >&2; exit 1; }; \
 	sprite-env services list | grep -q '"chiron-dev-agent"' && sprite-env services delete chiron-dev-agent >/dev/null; \
 	sprite-env services create chiron-dev-agent --cmd $(SERVED)/bin/chiron-dev-agent \
-	  --args "-repo,/home/sprite/src/chiron,-served,$(SERVED)" \
+	  --args "-config,$(SERVED)/server/config.yaml,-served,$(SERVED),-mac,macbook" \
 	  --env "PATH=$(AGENT_PATH),HOME=/home/sprite,ANTHROPIC_AUTH_TOKEN=$$token" >/dev/null
 	sleep 2
 	@tail -3 /.sprite/logs/services/chiron-dev-agent.log

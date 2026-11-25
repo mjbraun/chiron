@@ -268,7 +268,8 @@ builds.
   The token is 32 random bytes per build, the directory is unlisted, and
   the IPA holds no secret (the server key lives in the Keychain, never
   in the bundle). `GET /builds/latest` (bearer) returns the build's
-  version, commit, summary and the manifest URL.
+  version, commit, summary and the manifest URL. (Since H2 every build
+  path carries the project: `/builds/chiron/latest`.)
 - **Installing.** The app polls `/builds/latest` when it comes to the
   front and shows "Chiron 2026-09-19 (312) is ready" with **Install**;
   the tap opens
@@ -282,7 +283,7 @@ builds.
 **Phase G: the request button.**
 - **In the app.** "Request a change" on the shelf and in the reader: a
   text (dictation works), optionally the current screenshot and the
-  harness state, `POST /dev/requests`. A **Requests** list shows each
+  harness state, `POST /dev/requests` (`/dev/chiron/requests` since H2). A **Requests** list shows each
   request's state: queued, working (with the agent's last line), testing,
   building, ready (with Install), failed (with the reason), and the
   agent's summary of what it changed.
@@ -340,7 +341,12 @@ four steps, each leaving Chiron working.
   `project.yml` through the variable that file names. A build's
   `build.json` gains `project`. Chiron's `Makefile` keeps `app-build`
   but says `ssh macbook build chiron main`.
-- **H2, the sprite takes a project.** `config.yaml` gains `projects:`,
+- **H2, the sprite takes a project.** Built 2026-11-25, with H3, as
+  `devagent.Project` read from the same `config.yaml` by server and
+  agent; the request store and builds tree became
+  `state/requests/<project>` and `builds/<project>` rather than a
+  directory per project at the top, so the roots the config already
+  names stayed. `config.yaml` gains `projects:`,
   one entry each: the checkout (`/home/sprite/src/<project>`), the
   worktree root, the test command on the sprite (Chiron's `make test`;
   none for Stylish, whose every test needs a Mac), the server deploy
@@ -358,7 +364,10 @@ four steps, each leaving Chiron working.
   still serves the book; its awake task is named
   `request-<project>-<id>`, its branches `req/<project>/<id>` are in
   that project's repo. The brief loses every Chiron noun to the config.
-- **H3, the Mac verifies before the merge.** Today a request is merged
+- **H3, the Mac verifies before the merge.** Built 2026-11-25 (the
+  agent pushes the branch, runs the runner's `build`, reads
+  `build.json` back, and fetches the files itself; `make app-build` is
+  for a hand build). Before: a request was merged
   on the sprite's green and the app is built after, so a Swift change
   the agent could not compile (the sprite has no Xcode) reaches `main`
   broken, as the comment tool did on 2026-11-19. For Stylish, all Swift,

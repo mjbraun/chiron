@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"encoding/json"
+	"github.com/mjbraun/chiron/server/devagent"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -28,6 +29,7 @@ func newServer(t *testing.T, token string) *Server {
 		}},
 		AuthToken:  token,
 		PrimersDir: t.TempDir(),
+		Projects:   map[string]devagent.Project{"chiron": {Repo: "/repo", Brief: devagent.Brief{Name: "Chiron"}}},
 		Session: SessionConfig{
 			MasteryGate: 0.8, ExtensionTrigger: 0.9, CheckItems: 9,
 			CallbackFraction: 0.4, ChunkMinutes: 22, BreakMinutes: 5,

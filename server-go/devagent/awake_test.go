@@ -134,7 +134,9 @@ func TestARequestHoldsTheSpriteAwakeUntilItIsDone(t *testing.T) {
 		t.Fatalf("Once = %v, %v", took, err)
 	}
 	ev := k.seen()
-	name := "request-" + r.ID
+	// The hold is named for the project and the request, so two
+	// projects' requests never share a task.
+	name := "request-chiron-" + r.ID
 	if len(ev) < 3 || ev[0] != "hold "+name || ev[len(ev)-1] != "release "+name {
 		t.Fatalf("events %v: want a hold first and a release last", ev)
 	}
@@ -162,7 +164,7 @@ func TestAFailedRequestReleasesTheSprite(t *testing.T) {
 	r, _ := store.Create("A change", nil, nil)
 	a.Once()
 	ev := k.seen()
-	if len(ev) < 2 || ev[len(ev)-1] != "release request-"+r.ID {
+	if len(ev) < 2 || ev[len(ev)-1] != "release request-chiron-"+r.ID {
 		t.Fatalf("events %v: want the hold released", ev)
 	}
 	if got, _ := store.Get(r.ID); got.Status != devreq.Failed {

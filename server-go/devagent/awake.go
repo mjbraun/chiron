@@ -130,7 +130,7 @@ func KeepAwake(k Keeper, name string, every time.Duration) (release func()) {
 	}
 }
 
-// keepAwake holds the machine awake for one request.
-func (a *Agent) keepAwake(id string) (release func()) {
-	return KeepAwake(a.Awake, "request-"+id, a.RenewEvery)
+// keepAwake holds the machine awake for one request of one project.
+func (a *Agent) keepAwake(project, id string) (release func()) {
+	return KeepAwake(a.Awake, "request-"+project+"-"+id, a.RenewEvery)
 }

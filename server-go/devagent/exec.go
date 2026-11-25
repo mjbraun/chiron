@@ -39,3 +39,18 @@ func (Shell) Stream(dir, name string, args []string, onLine func(string)) error 
 	}
 	return cmd.Wait()
 }
+
+// Save runs a command and writes its stdout to a file: how a build's
+// files come over from the Mac, through the runner's fetch verb.
+func (Shell) Save(dir, path, name string, args ...string) error {
+	f, err := os.Create(path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	cmd := exec.Command(name, args...)
+	cmd.Dir = dir
+	cmd.Stdout = f
+	cmd.Stderr = os.Stderr
+	return cmd.Run()
+}
