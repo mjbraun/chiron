@@ -186,3 +186,50 @@ func TestSSHWithoutUpgradeIsRejected(t *testing.T) {
 		t.Fatalf("plain GET on /ssh got %d", resp.StatusCode)
 	}
 }
+
+// The MCP server and its authorization server answer under /mcp, /oauth
+// and /.well-known; the book keeps everything else.
+func TestMCPRoutesGoToTheMCPServer(t *testing.T) {
+	book := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "book "+r.URL.Path) }))
+	t.Cleanup(book.Close)
+	mcp := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "mcp "+r.URL.Path+" "+r.Host) }))
+	t.Cleanup(mcp.Close)
+	bookURL, _ := url.Parse(book.URL)
+	mcpURL, _ := url.Parse(mcp.URL)
+	srv := httptest.NewServer(Handler(Config{Key: "k1", Upstream: bookURL, MCP: mcpURL, SSHAddr: echoListener(t)}))
+	t.Cleanup(srv.Close)
+	gateHost := strings.TrimPrefix(srv.URL, "http://")
+	for path, want := range map[string]string{
+		"/ping":                 "book /ping",
+		"/builds/chiron/latest": "book /builds/chiron/latest",
+		"/mcp":                  "mcp /mcp " + gateHost,
+		"/oauth/authorize":      "mcp /oauth/authorize " + gateHost,
+		"/oauth/authorize/abc":  "mcp /oauth/authorize/abc " + gateHost,
+		"/.well-known/oauth-authorization-server":   "mcp /.well-known/oauth-authorization-server " + gateHost,
+		"/.well-known/oauth-protected-resource/mcp": "mcp /.well-known/oauth-protected-resource/mcp " + gateHost,
+	} {
+		resp, err := http.Get(srv.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if string(b) != want {
+			t.Errorf("%s: got %q, want %q", path, b, want)
+		}
+	}
+
+	// With no MCP server configured the book answers for everything, as
+	// before there was one.
+	plain := httptest.NewServer(Handler(Config{Key: "k1", Upstream: bookURL, SSHAddr: echoListener(t)}))
+	t.Cleanup(plain.Close)
+	resp, err := http.Get(plain.URL + "/mcp")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if string(b) != "book /mcp" {
+		t.Errorf("without an MCP server: %q", b)
+	}
+}

@@ -442,14 +442,33 @@ dynamic client registration, never a static bearer, and Matt's data is
 nobody else's, so the sprite has to be an authorization server too; and
 Stylish keeps its records in CloudKit, which the sprite cannot read, so
 each app has to bring its data within reach of its pack.
-- **I1, the probe.** Claude Desktop on the Mac also runs local MCP
+- **I1, the probe.** Not built: I2 came first, so the probe would
+  teach nothing it does not. Claude Desktop on the Mac also runs local MCP
   servers over stdio from its config file. `chiron-mcp`, a Go binary in
   this repo wrapping the `chiron` CLI's client (shelf, read, comments,
   the captures, `page`), gets Chiron into Claude on the Mac in a day with
   no auth, running as Matt with the CLI's token. It reaches no phone and
   is thrown away once I2 exists; its point is to learn which tools Matt
   reaches for before the remote server is designed around them.
-- **I2, the server.** `personal-mcp`, a `sprite-env` service on
+- **I2, the server.** Built 2026-11-25 as planned, with these facts:
+  the package is `server-go/personal` (`mcp` is the SDK's name), on the
+  official Go SDK's streamable HTTP transport, stateless; the gate's
+  `-mcp` flag defaults to 8083, so `make deploy-gate` is all it needs;
+  `make deploy-mcp` makes the service, taking the key from the book
+  server's definition and the issuer from `sprite-env info`. The
+  authorize page carries no script: it shows the code and refreshes
+  itself every three seconds at `/oauth/authorize/{id}` until the
+  answer comes, then redirects. The device sees and answers codes at
+  `/oauth/approvals` with the gate's key, and lists and revokes grants
+  at `/oauth/grants`; both are what the approval card in the
+  `DevRequests` package speaks. A session's tools are the packs' tools
+  as far as its scopes reach, so Claude never lists what it may not
+  call; `request_change` is a pack of its own over every project in
+  `projects:`, with `<project>:write` as its scope, so a token can file
+  Stylish requests without reading Chiron. An authorization code tried
+  with the wrong verifier is burnt. `search` waits for an index worth
+  the name: Claude gets the same from `chiron_shelf` and `chiron_read`.
+  The plan as written: `personal-mcp`, a `sprite-env` service on
   127.0.0.1:8083 in this repo (`server-go/cmd/personal-mcp`, package
   `mcp`), speaking MCP's streamable HTTP transport at `/mcp`; the gate
   routes `/mcp`, `/.well-known/oauth-authorization-server` and

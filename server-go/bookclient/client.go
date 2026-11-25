@@ -192,6 +192,12 @@ func (c *Client) Chapter(id, unit string) (*Chapter, error) {
 	return out.Chapter, nil
 }
 
+// Markdown is the chapter as a reader of text gets it: its title as a
+// heading, its body as Plain gives it.
+func (ch *Chapter) Markdown() string {
+	return fmt.Sprintf("# %s\n\n%s\n", ch.Title, Plain(ch.HTML))
+}
+
 var (
 	blockEnd = regexp.MustCompile(`(?i)</(p|div|h[1-6]|li|blockquote|pre|tr|section|article|figcaption)>|<br\s*/?>`)
 	tags     = regexp.MustCompile(`(?s)<[^>]*>`)

@@ -23,6 +23,14 @@ You are on the machine that serves the book. Facts that matter:
   `chiron-app open subject=ai`, `chiron-app shot page.png`); it works only
   while the reader has the agent switched on in the app's server settings.
 - Services are `sprite-env services ...`; logs under `/.sprite/logs/services/`.
+- `personal-mcp` (`make deploy-mcp`) on `127.0.0.1:8083` is the MCP
+  server Claude's connector reaches through the gate at `/mcp`
+  (SPRITE-DEV-PLAN.md phase I): its own OAuth authorization server
+  (`/oauth/*`, `/.well-known/*`), tokens under `state/mcp/`, tool packs
+  in `server-go/personal` that call the book server on 8081 with the
+  server's key. A new client's code is approved from the Chiron app with
+  the gate's key (`POST /oauth/approvals`); `GET /oauth/grants` lists
+  what is granted and `DELETE /oauth/grants/{id}` takes it back.
 - The sprite has 8 GB and serves the book while you work. Run one heavy
   thing at a time (`make test` uses `-p 2` and `CHIRON_RENDER=0`, so no
   Chromium; do not run a build beside it).

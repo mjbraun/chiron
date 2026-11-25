@@ -6,7 +6,7 @@ GO      := cd server-go && go
 SERVED  := /home/sprite/chiron
 BIN     := $(SERVED)/bin/chiron-server
 
-.PHONY: test lint deploy deploy-gate deploy-agent app-build
+.PHONY: test lint deploy deploy-gate deploy-agent deploy-mcp app-build
 
 # On the sprite (which also serves the book, on 8 GB) the suite runs two
 # packages at a time and without browser renders, so a test run never
@@ -85,3 +85,21 @@ deploy-agent:
 	  --env "PATH=$(AGENT_PATH),HOME=/home/sprite,ANTHROPIC_AUTH_TOKEN=$$token" >/dev/null
 	sleep 2
 	@tail -3 /.sprite/logs/services/chiron-dev-agent.log
+
+# The MCP server for Matt's apps (SPRITE-DEV-PLAN.md phase I): Claude on
+# his devices reaches the bookshelf and files change requests through it.
+# It needs the gate's key, to speak to the book server and to know the
+# device that approves a code; the key is read from the server's service
+# definition and never printed. The gate hands it /mcp, /oauth and
+# /.well-known (make deploy-gate once, after the first deploy here).
+deploy-mcp:
+	$(GO) build -ldflags="-s -w" -o $(SERVED)/bin/personal-mcp ./cmd/personal-mcp
+	@key=$$(sprite-env services list | python3 -c 'import json,sys; print(next(s["env"].get("CHIRON_AUTH_TOKEN","") for s in json.load(sys.stdin) if s["name"]=="chiron-server"))'); \
+	[ -n "$$key" ] || { echo "chiron-server carries no CHIRON_AUTH_TOKEN" >&2; exit 1; }; \
+	sprite-env services list | grep -q '"personal-mcp"' && sprite-env services delete personal-mcp >/dev/null; \
+	sprite-env services create personal-mcp --cmd $(SERVED)/bin/personal-mcp \
+	  --args "-listen,127.0.0.1:8083,-issuer,$$(sprite-env info | python3 -c 'import json,sys; print(json.load(sys.stdin)["sprite_url"])'),-book,http://127.0.0.1:8081,-config,$(SERVED)/server/config.yaml,-state,$(SERVED)/state/mcp" \
+	  --env "CHIRON_AUTH_TOKEN=$$key" --dir $(SERVED) >/dev/null
+	sleep 2
+	@printf 'mcp metadata  %s\n' "$$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8083/.well-known/oauth-authorization-server)"
+	@printf 'mcp /mcp      %s (401 is right: no token)\n' "$$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:8083/mcp)"

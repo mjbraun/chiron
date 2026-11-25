@@ -10,6 +10,9 @@
 #   chiron-gate    0.0.0.0:8080   the one public port: /ssh tunnel, proxy
 #   chiron-server  127.0.0.1:8081 the book, behind the gate
 #   sshd           127.0.0.1:2222 user-mode, keys only, reached via the gate
+#   personal-mcp   127.0.0.1:8083 the MCP server for Matt's apps (made by
+#                                 `make deploy-mcp` on the sprite, which
+#                                 reads the key from chiron-server's env)
 #
 # Each function prints a script that runs inside the sprite via `sprite exec`;
 # $KEY is interpolated on the Mac and never printed. SPRITE names the sprite
@@ -56,7 +59,7 @@ sprite-env services stop chiron-gate 2>/dev/null || true
 sprite-env services delete chiron-gate 2>/dev/null || true
 sprite-env services create chiron-gate \\
   --cmd /home/sprite/chiron/bin/chiron-gate \\
-  --args '-listen,0.0.0.0:8080,-upstream,http://127.0.0.1:8081,-ssh,127.0.0.1:2222' \\
+  --args '-listen,0.0.0.0:8080,-upstream,http://127.0.0.1:8081,-ssh,127.0.0.1:2222,-mcp,http://127.0.0.1:8083' \\
   --env 'CHIRON_AUTH_TOKEN=${key}' \\
   --dir /home/sprite/chiron
 sleep 2

@@ -491,6 +491,19 @@ final class Sync: ObservableObject, ChironService {
         try await post("/dev/\(Self.project)/requests/\(id)/answer", body: try JSONSerialization.data(withJSONObject: ["answer": answer]), timeout: 30)
     }
 
+    /// Clients asking to use the apps through the MCP server on the sprite
+    /// (SPRITE-DEV-PLAN.md phase I); the routes are the gate's, and the
+    /// shared key is what lets this device answer for the reader.
+    func approvals() async throws -> [Approval] {
+        let reply: ApprovalsReply = try await get("/oauth/approvals", timeout: 10)
+        return reply.approvals
+    }
+
+    func answerApproval(code: String, approve: Bool, scopes: [String]) async throws {
+        let body = try JSONSerialization.data(withJSONObject: ["code": code, "approve": approve, "scopes": scopes])
+        let _: ApprovalAnswer = try await post("/oauth/approvals", body: body, timeout: 15)
+    }
+
     func documentPosition(id: String, page: Int, position: Double) async throws {
         let body = try JSONSerialization.data(withJSONObject: ["page": page, "position": position])
         let (code, _) = try await sendRaw("PUT", "/documents/\(id)/position", body: body, timeout: 15)

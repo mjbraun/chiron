@@ -1,5 +1,6 @@
 // Command chiron-gate owns the sprite's public port: SSH over a WebSocket
-// at /ssh, everything else proxied to the book server on loopback.
+// at /ssh, the MCP server under /mcp, /oauth and /.well-known, everything
+// else proxied to the book server on loopback.
 package main
 
 import (
@@ -22,6 +23,7 @@ func main() {
 	listen := flag.String("listen", "0.0.0.0:8080", "public listen address")
 	upstream := flag.String("upstream", "http://127.0.0.1:8081", "the book server")
 	sshAddr := flag.String("ssh", "127.0.0.1:2222", "where sshd listens")
+	mcpAddr := flag.String("mcp", "http://127.0.0.1:8083", "the MCP server for Matt's apps; empty sends its routes to the book")
 	flag.Parse()
 
 	// The same key the book server checks, from the same variable. The gate
@@ -34,16 +36,22 @@ func main() {
 	if err != nil {
 		log.Fatalf("upstream: %v", err)
 	}
+	var mcp *url.URL
+	if *mcpAddr != "" {
+		if mcp, err = url.Parse(*mcpAddr); err != nil {
+			log.Fatalf("mcp: %v", err)
+		}
+	}
 
 	server := &http.Server{
 		Addr:    *listen,
-		Handler: gate.Handler(gate.Config{Key: key, Upstream: up, SSHAddr: *sshAddr}),
+		Handler: gate.Handler(gate.Config{Key: key, Upstream: up, MCP: mcp, SSHAddr: *sshAddr}),
 		// Tunnels and chapter generation both live for a long time; the
 		// header timeout is the only one that makes sense here.
 		ReadHeaderTimeout: 15 * time.Second,
 	}
 	go func() {
-		log.Printf("chiron-gate on %s: /ssh -> %s, else -> %s", *listen, *sshAddr, *upstream)
+		log.Printf("chiron-gate on %s: /ssh -> %s, /mcp /oauth /.well-known -> %s, else -> %s", *listen, *sshAddr, *mcpAddr, *upstream)
 		if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			log.Fatalf("listen: %v", err)
 		}

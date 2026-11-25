@@ -484,7 +484,7 @@ func (c *client) read(args []string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return fmt.Sprintf("# %s\n\n%s\n", ch.Title, bookclient.Plain(ch.HTML)), nil
+	return ch.Markdown(), nil
 }
 
 // comments prints what the reader said, with the comment tool, about

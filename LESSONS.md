@@ -892,3 +892,15 @@ symptom, the cause, what to do. Add to it in the same commit as the fix.
   `AskCardUITests.testFollowUpScrollsTheThreadToTheNewQuestion` in
   `PaletteUITests.swift`, a file that holds three classes; the test id
   for `-only-testing` takes the class, not the file.
+- **The MCP SDK's bearer check and rebinding guard read the real world,
+  not the server's (2026-11-25).** Two traps in the official Go SDK
+  behind `personal-mcp`. `auth.RequireBearerToken` rejects a token whose
+  `Expiration` is before `time.Now()`, whatever clock the server itself
+  keeps, so a test that fakes the clock at noon today finds its fresh
+  token "expired" once the afternoon is real; the tests' clock starts
+  years ahead. And `NewStreamableHTTPHandler` answers 403 to a request
+  that arrives on a loopback address with a Host that is not loopback,
+  which is every request the gate hands on, since the reverse proxy
+  keeps the public Host; `DisableLocalhostProtection: true` is right
+  there, because the gate is the public face. `TestTokensGuardTheServer`
+  and `TestTheShelfInClaude` in `server-go/personal` hold both.

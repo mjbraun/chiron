@@ -218,6 +218,8 @@ final class FakeService: ChironService {
         answers.append((id, answer))
         return r
     }
+    func approvals() async throws -> [Approval] { [] }
+    func answerApproval(code: String, approve: Bool, scopes: [String]) async throws {}
     func putDocumentInk(id: String, page: Int, inkB64: String, baseVersion: Int) async throws -> PageInkPut {
         inkPuts.append((page, inkB64, baseVersion)); return try onPutDocumentInk(page, inkB64, baseVersion)
     }

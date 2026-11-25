@@ -1,7 +1,8 @@
 // Package gate is the front door on the sprite's one public port. It owns
-// :8080, tunnels SSH over a WebSocket at /ssh, and reverse-proxies every
-// other request to the book server. It carries no book logic, so a bad book
-// deploy never takes the way in down with it, and it changes rarely.
+// :8080, tunnels SSH over a WebSocket at /ssh, hands /mcp and the OAuth
+// routes to the MCP server, and reverse-proxies every other request to
+// the book server. It carries no book logic, so a bad book deploy never
+// takes the way in down with it, and it changes rarely.
 package gate
 
 import (
@@ -25,6 +26,9 @@ type Config struct {
 	Key string
 	// Upstream is the book server, on loopback.
 	Upstream *url.URL
+	// MCP is the MCP server for Matt's apps, on loopback; it answers /mcp,
+	// /oauth/ and /.well-known/. Nil sends those to the book too.
+	MCP *url.URL
 	// SSHAddr is where sshd listens, on loopback.
 	SSHAddr string
 }
@@ -45,6 +49,13 @@ func Handler(cfg Config) http.Handler {
 	proxy := httputil.NewSingleHostReverseProxy(cfg.Upstream)
 	proxy.ErrorLog = log.Default()
 	mux.Handle("/", proxy)
+	if cfg.MCP != nil {
+		mcp := httputil.NewSingleHostReverseProxy(cfg.MCP)
+		mcp.ErrorLog = log.Default()
+		for _, p := range []string{"/mcp", "/oauth/", "/.well-known/"} {
+			mux.Handle(p, mcp)
+		}
+	}
 	return mux
 }
 
