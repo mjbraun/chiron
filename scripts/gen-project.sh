@@ -12,15 +12,16 @@ cd "$(dirname "$0")/../ipad-app"
 NAME="${1:-Chiron}"
 PBX="$NAME.xcodeproj/project.pbxproj"
 
-if [ -z "${CHIRON_TEAM_ID:-}" ] && [ -f "$PBX" ]; then
-  CHIRON_TEAM_ID=$(sed -nE 's/.*DEVELOPMENT_TEAM = ([A-Z0-9]+);.*/\1/p' "$PBX" | head -1)
-fi
-export CHIRON_TEAM_ID="${CHIRON_TEAM_ID:-}"
+HAVE=""
+[ -f "$PBX" ] && HAVE=$(sed -nE 's/.*DEVELOPMENT_TEAM = ([A-Z0-9]+);.*/\1/p' "$PBX" | head -1)
+CHIRON_TEAM_ID="${CHIRON_TEAM_ID:-$HAVE}"
+export CHIRON_TEAM_ID
 
 sources=(project.yml)
 for d in */; do
   case "$d" in build*|*.xcodeproj/|fixtures/|verify/) ;; *) sources+=("$d") ;; esac
 done
-if [ ! -f "$PBX" ] || [ -n "$(find "${sources[@]}" -newer "$PBX" -print -quit)" ]; then
+# A project signed for another team is stale too, whatever its date.
+if [ ! -f "$PBX" ] || [ "$CHIRON_TEAM_ID" != "$HAVE" ] || [ -n "$(find "${sources[@]}" -newer "$PBX" -print -quit)" ]; then
   xcodegen generate -q
 fi
