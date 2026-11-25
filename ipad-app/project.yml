@@ -53,18 +53,19 @@ targets:
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: "UIInterfaceOrientationPortrait"
         CODE_SIGN_STYLE: Automatic
-        # Fly.io, Inc - a paid team, so provisioning profiles last a year
-        # rather than the seven days a personal team gets. The free-team profile
-        # expiring is not a nuisance but a failure: when it lapses the app stops
-        # launching at all, including the bundled offline book.
+        # Akartis Consulting, LLC (AMAA7MY8XC), Matt's own paid team, so
+        # provisioning profiles last a year rather than the seven days a free
+        # personal team gets. A free-team profile expiring is not a nuisance
+        # but a failure: when it lapses the app stops launching at all,
+        # including the bundled offline book.
         DEVELOPMENT_TEAM: ${CHIRON_TEAM_ID}
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-        # com.mjbraun.chiron is registered to the personal team and an App ID
-        # can only belong to one team, so moving to Fly.io needs a new one.
-        # Deliberately not com.fly.* - this is Matt's project living on the
-        # company account, not a Fly product.
+        # com.mjbraun.chiron is registered to a free personal team and an App
+        # ID can only belong to one team, so the move to a paid team took a
+        # new one. It was Fly.io's team until 2026-11-25; an App ID, its share
+        # extension's and the App Group moved by being deleted there first.
         PRODUCT_BUNDLE_IDENTIFIER: dev.mjbraun.chiron
         # The Mac loads an extension only when its version matches the app's.
         CURRENT_PROJECT_VERSION: 1
