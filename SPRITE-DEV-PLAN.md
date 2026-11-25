@@ -240,7 +240,10 @@ builds.
   checkout (`receive.denyCurrentBranch=updateInstead`), `build <ref>`,
   and `fetch <build-id>` which streams the artefact back. A shell on the
   sprite therefore gets a build server, not a Mac. `ssh macbook` from the
-  sprite is a `~/.ssh/config` stanza over the Tailscale address.
+  sprite is a `~/.ssh/config` stanza over the Tailscale address. (Since
+  H1, 2026-11-25, the runner and the build script live in
+  `~/dev/mjbraun/apple-build` as `apple-build-runner` and `apple-build`,
+  and every verb names a project: `build chiron main`.)
 - **A build.** `scripts/mac-build.sh` on the MacBook, run by the
   runner's `build` verb: `xcodegen`, the unit suite in the Simulator
   (`sim-run.sh fast`; the UI walk is opt-in, it is minutes), then

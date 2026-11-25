@@ -197,7 +197,7 @@ func (a *Agent) handle(r *devreq.Request) {
 		}
 		a.carry(devreq.PendingDeploy, r.ID, nil)
 	}
-	if touches(changed, "ipad-app/", "scripts/mac-build.sh") {
+	if touches(changed, "ipad-app/") {
 		say("building the app on the MacBook")
 		if out, err := a.Exec.Run(a.Repo, "make", "app-build"); err != nil {
 			merged(devreq.PendingAppBuild, "the build failed:\n"+tail(out, 30))

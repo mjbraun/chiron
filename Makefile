@@ -50,18 +50,20 @@ deploy-gate:
 	mv $(SERVED)/bin/chiron-gate.new $(SERVED)/bin/chiron-gate
 	sprite-env services restart chiron-gate
 
-# The app, built and signed on the MacBook (SPRITE-DEV-PLAN.md phase E):
+# The app, built and signed on the MacBook by apple-build
+# (~/dev/mjbraun/apple-build; SPRITE-DEV-PLAN.md phases E and H1):
 # push main there, build it, bring the build back under the served
 # tree's builds/<token>/, where the gate offers it to the devices.
 app-build:
 	git push -q macbook main
-	@out=$$(ssh macbook build main); id=$$(echo "$$out" | tail -1); \
+	@out=$$(ssh macbook build chiron main); id=$$(echo "$$out" | tail -1); \
 	  case "$$id" in ""|"==>"*) echo "the build on the MacBook failed:"; echo "$$out" | tail -15; exit 1;; esac; \
-	  token=$$(ssh macbook fetch $$id build.json | python3 -c 'import json,sys; print(json.load(sys.stdin)["token"])') && \
+	  json=$$(ssh macbook fetch chiron $$id build.json) && \
+	  token=$$(echo "$$json" | python3 -c 'import json,sys; print(json.load(sys.stdin)["token"])') && \
 	  dir=$(SERVED)/builds/$$token && mkdir -p $$dir && \
-	  for f in build.json manifest.plist Chiron.ipa Chiron-mac.zip build.log; do ssh macbook fetch $$id $$f > $$dir/$$f; done && \
+	  for f in $$(echo "$$json" | python3 -c 'import json,sys; print(" ".join(json.load(sys.stdin)["files"]))'); do ssh macbook fetch chiron $$id $$f > $$dir/$$f; done && \
 	  ln -sfn $$token $(SERVED)/builds/latest && \
-	  python3 -c 'import json,sys; b=json.load(open(sys.argv[1])); print("build", b["id"], b["status"], b["version"], "(%d)" % b["build"], "tests", b["tests"])' $$dir/build.json
+	  python3 -c 'import json,sys; b=json.load(open(sys.argv[1])); print("build", b["id"], b["status"], b["version"], "(%d)" % b["build"], "tests", b.get("tests"))' $$dir/build.json
 
 # The development agent (SPRITE-DEV-PLAN.md phase G) as a service: it
 # needs the toolchain and claude on its PATH, and runs as the sprite user

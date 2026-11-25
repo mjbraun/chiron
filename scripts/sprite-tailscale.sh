@@ -14,7 +14,7 @@
 # /var/lib/tailscale from then on. Also made here: the sprite's own key
 # to the MacBook (~/.ssh/macbook_ed25519) and a `Host macbook` stanza
 # that waits a little for the tunnel after the sprite wakes. The public
-# key line printed at the end is what mac-runner-bootstrap.sh takes.
+# key line printed at the end is what apple-build's bootstrap.sh takes.
 set -euo pipefail
 MACBOOK="${1:?the name of the MacBook on the tailnet}"
 MACUSER="${2:?the user on the MacBook}"
@@ -70,7 +70,8 @@ PY
 ssh "$SPRITE" 'git -C ~/src/chiron remote get-url macbook >/dev/null 2>&1 || git -C ~/src/chiron remote add macbook "macbook:src/chiron"'
 
 echo
-echo "The MacBook takes this line (mac-runner-bootstrap.sh <line>):"
+echo "The MacBook takes this line (bootstrap.sh <line>, in ~/dev/mjbraun/apple-build):"
 ssh "$SPRITE" 'cat ~/.ssh/macbook_ed25519.pub'
 echo
 echo "Then, from the sprite: ssh macbook true; git push macbook main; make app-build"
+echo "(the runner answers 'ssh macbook build chiron main'; see apple-build/README.md)"

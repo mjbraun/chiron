@@ -203,7 +203,7 @@ key so it can sign without a signed-in Xcode:
 
 ```bash
 scripts/sprite-tailscale.sh <mac-tailnet-name> <user>   # the sprite joins your tailnet
-scripts/mac-runner-bootstrap.sh <sprite-pubkey>         # on the build Mac, once
+~/dev/mjbraun/apple-build/bootstrap.sh <sprite-pubkey>  # on the build Mac, once (its own repo)
 make deploy-agent                                       # the agent that takes requests
 ```
 
@@ -289,5 +289,5 @@ The bundled third-party material keeps its own terms:
 
 Nothing in the repo carries an account of its own: the Apple team comes from
 `CHIRON_TEAM_ID` at generate time, your server's address from the app's
-settings screen and `~/.config/chiron-runner/config`, and every 1Password
+settings screen and the build Mac's `~/.config/apple-build/`, and every 1Password
 reference from an environment variable.

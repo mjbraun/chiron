@@ -545,7 +545,7 @@ symptom, the cause, what to do. Add to it in the same commit as the fix.
   defaults to Release, and the Release build has never compiled: the
   harness under `#if DEBUG` names members that only exist in Debug.
   Every build on a device has been Debug, which is also where the
-  harness and the agent link live, so `mac-build.sh` archives Debug.
+  harness and the agent link live, so the build Mac's `apple-build` archives Debug.
   Making Release build is a separate job, not a prerequisite.
 - **macOS's `/bin/bash` is 3.2 and an apostrophe inside `${1:?...}`
   breaks it (2026-09-19)**, and bash 5 too: "unexpected EOF while
