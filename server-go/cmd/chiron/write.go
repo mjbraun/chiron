@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"github.com/mjbraun/chiron/server/bookclient"
 	"io"
 	"net/http"
 	"net/url"
@@ -55,7 +56,7 @@ func (c *client) write(args []string) (string, error) {
 		if len(args) < 3 {
 			return "", fmt.Errorf("%w: write unnote needs a piece id and a note id", errUsage)
 		}
-		if err := c.call("DELETE", "/pieces/"+args[1]+"/notes/"+args[2], nil, nil); err != nil {
+		if err := c.Call("DELETE", "/pieces/"+args[1]+"/notes/"+args[2], nil, nil); err != nil {
 			return "", err
 		}
 		return fmt.Sprintf("%s no longer has %s\n", args[1], args[2]), nil
@@ -63,7 +64,7 @@ func (c *client) write(args []string) (string, error) {
 		if len(args) < 3 {
 			return "", fmt.Errorf("%w: write unrun needs a piece id and a run id", errUsage)
 		}
-		if err := c.call("DELETE", "/pieces/"+args[1]+"/runs/"+args[2], nil, nil); err != nil {
+		if err := c.Call("DELETE", "/pieces/"+args[1]+"/runs/"+args[2], nil, nil); err != nil {
 			return "", err
 		}
 		return fmt.Sprintf("%s no longer has %s\n", args[1], args[2]), nil
@@ -79,7 +80,7 @@ func (c *client) write(args []string) (string, error) {
 				Notes bool   `json:"notes"`
 			} `json:"passes"`
 		}
-		if err := c.call("GET", "/writing/settings", nil, &set); err != nil {
+		if err := c.Call("GET", "/writing/settings", nil, &set); err != nil {
 			return "", err
 		}
 		var b strings.Builder
@@ -101,7 +102,7 @@ func (c *client) write(args []string) (string, error) {
 				Text  string `json:"text"`
 			} `json:"piece"`
 		}
-		if err := c.call("GET", "/pieces/"+args[1], nil, &d); err != nil {
+		if err := c.Call("GET", "/pieces/"+args[1], nil, &d); err != nil {
 			return "", err
 		}
 		return markdown(d.Piece.Title, d.Piece.Text), nil
@@ -110,7 +111,7 @@ func (c *client) write(args []string) (string, error) {
 			return "", fmt.Errorf("%w: write show needs a piece id", errUsage)
 		}
 		var out json.RawMessage
-		if err := c.call("GET", "/pieces/"+args[1], nil, &out); err != nil {
+		if err := c.Call("GET", "/pieces/"+args[1], nil, &out); err != nil {
 			return "", err
 		}
 		return pretty(out), nil
@@ -134,7 +135,7 @@ func (c *client) writeNew(args []string) (string, error) {
 		ID      string `json:"id"`
 		Version int    `json:"version"`
 	}
-	if err := c.call("POST", "/pieces", map[string]string{"title": *title}, &p); err != nil {
+	if err := c.Call("POST", "/pieces", map[string]string{"title": *title}, &p); err != nil {
 		return "", err
 	}
 	change := map[string]any{"base_version": p.Version}
@@ -150,10 +151,10 @@ func (c *client) writeNew(args []string) (string, error) {
 	}
 	var out json.RawMessage
 	if len(change) > 1 {
-		if err := c.call("PUT", "/pieces/"+p.ID, change, &out); err != nil {
+		if err := c.Call("PUT", "/pieces/"+p.ID, change, &out); err != nil {
 			return "", err
 		}
-	} else if err := c.call("GET", "/pieces/"+p.ID, nil, &out); err != nil {
+	} else if err := c.Call("GET", "/pieces/"+p.ID, nil, &out); err != nil {
 		return "", err
 	}
 	return pretty(out), nil
@@ -178,14 +179,14 @@ func (c *client) writeText(args []string) (string, error) {
 			Version int `json:"version"`
 		} `json:"piece"`
 	}
-	if err := c.call("GET", "/pieces/"+id, nil, &cur); err != nil {
+	if err := c.Call("GET", "/pieces/"+id, nil, &cur); err != nil {
 		return "", err
 	}
 	var out struct {
 		ID      string `json:"id"`
 		Version int    `json:"version"`
 	}
-	if err := c.call("PUT", "/pieces/"+id, map[string]any{"base_version": cur.Piece.Version, "text": string(b)}, &out); err != nil {
+	if err := c.Call("PUT", "/pieces/"+id, map[string]any{"base_version": cur.Piece.Version, "text": string(b)}, &out); err != nil {
 		return "", err
 	}
 	return fmt.Sprintf("%s is at version %d\n", out.ID, out.Version), nil
@@ -199,7 +200,7 @@ func (c *client) writeRevision(args []string) (string, error) {
 		return "", err
 	}
 	var out json.RawMessage
-	if err := c.call("POST", "/pieces/"+id+"/revisions", map[string]string{"note": *note}, &out); err != nil {
+	if err := c.Call("POST", "/pieces/"+id+"/revisions", map[string]string{"note": *note}, &out); err != nil {
 		return "", err
 	}
 	return pretty(out), nil
@@ -222,7 +223,7 @@ func (c *client) writeNote(args []string) (string, error) {
 		return "", err
 	}
 	var out json.RawMessage
-	if err := c.call("POST", "/pieces/"+id+"/notes", map[string]string{"title": *title, "kind": *kind, "text": string(b)}, &out); err != nil {
+	if err := c.Call("POST", "/pieces/"+id+"/notes", map[string]string{"title": *title, "kind": *kind, "text": string(b)}, &out); err != nil {
 		return "", err
 	}
 	return pretty(out), nil
@@ -244,7 +245,7 @@ func (c *client) writeReview(args []string) (string, error) {
 		return "", err
 	}
 	var out json.RawMessage
-	if err := c.call("POST", "/pieces/"+id+"/reviews", map[string]string{"name": *name, "text": string(b)}, &out); err != nil {
+	if err := c.Call("POST", "/pieces/"+id+"/reviews", map[string]string{"name": *name, "text": string(b)}, &out); err != nil {
 		return "", err
 	}
 	return pretty(out), nil
@@ -273,20 +274,20 @@ func (c *client) pdf(args []string) (string, error) {
 	}
 	pages := len(pdfPage.FindAll(data, -1))
 	q := url.Values{"title": {*title}, "pages": {fmt.Sprint(pages)}}
-	req, err := http.NewRequest("POST", c.url+"/documents?"+q.Encode(), bytes.NewReader(data))
+	req, err := http.NewRequest("POST", c.URL+"/documents?"+q.Encode(), bytes.NewReader(data))
 	if err != nil {
 		return "", err
 	}
-	req.Header.Set("Authorization", "Bearer "+c.key)
+	req.Header.Set("Authorization", "Bearer "+c.Key)
 	req.Header.Set("Content-Type", "application/pdf")
-	resp, err := c.http.Do(req)
+	resp, err := c.HTTP.Do(req)
 	if err != nil {
 		return "", err
 	}
 	defer resp.Body.Close()
 	body, _ := io.ReadAll(resp.Body)
 	if resp.StatusCode != http.StatusOK {
-		return "", &apiError{status: resp.StatusCode, detail: strings.TrimSpace(string(body))}
+		return "", &bookclient.APIError{Status: resp.StatusCode, Detail: strings.TrimSpace(string(body))}
 	}
 	var out json.RawMessage = body
 	return pretty(out), nil
@@ -352,19 +353,19 @@ func (c *client) text(args []string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	req, err := http.NewRequest("GET", c.url+"/subjects/"+id+"/units/"+u+"/text", nil)
+	req, err := http.NewRequest("GET", c.URL+"/subjects/"+id+"/units/"+u+"/text", nil)
 	if err != nil {
 		return "", err
 	}
-	req.Header.Set("Authorization", "Bearer "+c.key)
-	resp, err := c.http.Do(req)
+	req.Header.Set("Authorization", "Bearer "+c.Key)
+	resp, err := c.HTTP.Do(req)
 	if err != nil {
 		return "", err
 	}
 	defer resp.Body.Close()
 	body, _ := io.ReadAll(resp.Body)
 	if resp.StatusCode != http.StatusOK {
-		return "", &apiError{status: resp.StatusCode, detail: strings.TrimSpace(string(body))}
+		return "", &bookclient.APIError{Status: resp.StatusCode, Detail: strings.TrimSpace(string(body))}
 	}
 	return string(body), nil
 }
@@ -379,22 +380,22 @@ func (c *client) refetch(args []string) (string, error) {
 
 // send is a request with a body that is not JSON, answered with JSON.
 func (c *client) send(method, route, contentType string, data []byte) (string, error) {
-	req, err := http.NewRequest(method, c.url+route, bytes.NewReader(data))
+	req, err := http.NewRequest(method, c.URL+route, bytes.NewReader(data))
 	if err != nil {
 		return "", err
 	}
-	req.Header.Set("Authorization", "Bearer "+c.key)
+	req.Header.Set("Authorization", "Bearer "+c.Key)
 	if contentType != "" {
 		req.Header.Set("Content-Type", contentType)
 	}
-	resp, err := c.http.Do(req)
+	resp, err := c.HTTP.Do(req)
 	if err != nil {
 		return "", err
 	}
 	defer resp.Body.Close()
 	body, _ := io.ReadAll(resp.Body)
 	if resp.StatusCode != http.StatusOK {
-		return "", &apiError{status: resp.StatusCode, detail: strings.TrimSpace(string(body))}
+		return "", &bookclient.APIError{Status: resp.StatusCode, Detail: strings.TrimSpace(string(body))}
 	}
 	var out json.RawMessage = body
 	return pretty(out), nil
@@ -418,7 +419,7 @@ func (c *client) shelve(args []string) (string, error) {
 			Name string `json:"name"`
 		} `json:"shelves"`
 	}
-	if err := c.call("GET", "/shelves", nil, &list); err != nil {
+	if err := c.Call("GET", "/shelves", nil, &list); err != nil {
 		return "", err
 	}
 	shelf := ""
@@ -431,12 +432,12 @@ func (c *client) shelve(args []string) (string, error) {
 		var made struct {
 			ID string `json:"id"`
 		}
-		if err := c.call("POST", "/shelves", map[string]string{"name": *name}, &made); err != nil {
+		if err := c.Call("POST", "/shelves", map[string]string{"name": *name}, &made); err != nil {
 			return "", err
 		}
 		shelf = made.ID
 	}
-	if err := c.call("PUT", "/subjects/"+id+"/shelf", map[string]string{"shelf": shelf}, nil); err != nil {
+	if err := c.Call("PUT", "/subjects/"+id+"/shelf", map[string]string{"shelf": shelf}, nil); err != nil {
 		return "", err
 	}
 	return fmt.Sprintf("%s is on %q (%s)\n", id, *name, shelf), nil

@@ -7,22 +7,18 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
-	"html"
 	"io"
-	"net"
 	"net/http"
 	"os"
-	"regexp"
-	"sort"
 	"strings"
 	"time"
 
+	"github.com/mjbraun/chiron/server/bookclient"
 	"github.com/mjbraun/chiron/server/devconfig"
 )
 
@@ -64,7 +60,10 @@ func main() {
 	if err != nil {
 		fail(err)
 	}
-	c := &client{url: strings.TrimRight(cfg.URL, "/"), key: cfg.Key, http: &http.Client{Timeout: 10 * time.Minute}}
+	c := &client{&bookclient.Client{
+		URL: strings.TrimRight(cfg.URL, "/"), Key: cfg.Key, HTTP: &http.Client{Timeout: 10 * time.Minute},
+		Log: func(format string, args ...any) { fmt.Fprintf(os.Stderr, "chiron: "+format+"\n", args...) },
+	}}
 	out, err := run(c, os.Args[1], os.Args[2:], os.Stdin)
 	if out != "" {
 		fmt.Print(out)
@@ -137,83 +136,9 @@ func run(c *client, cmd string, args []string, stdin io.Reader) (string, error) 
 	}
 }
 
+// The book server's client, with the command surface on top.
 type client struct {
-	url  string
-	key  string
-	http *http.Client
-	// patience is how long to keep knocking while a hibernated sprite wakes.
-	patience time.Duration
-}
-
-type apiError struct {
-	status int
-	detail string
-}
-
-func (e *apiError) Error() string { return fmt.Sprintf("%d: %s", e.status, e.detail) }
-
-// call sends one request and decodes the JSON reply into out. A sprite
-// that is waking answers with a gateway error or no connection at all;
-// those are retried for patience.
-func (c *client) call(method, path string, body any, out any) error {
-	var payload []byte
-	if body != nil {
-		var err error
-		if payload, err = json.Marshal(body); err != nil {
-			return err
-		}
-	}
-	patience := c.patience
-	if patience == 0 {
-		patience = 90 * time.Second
-	}
-	deadline := time.Now().Add(patience)
-	for {
-		req, err := http.NewRequest(method, c.url+path, bytes.NewReader(payload))
-		if err != nil {
-			return err
-		}
-		req.Header.Set("Authorization", "Bearer "+c.key)
-		if body != nil {
-			req.Header.Set("Content-Type", "application/json")
-		}
-		resp, err := c.http.Do(req)
-		if err != nil {
-			var netErr net.Error
-			if (errors.As(err, &netErr) || strings.Contains(err.Error(), "connection refused")) && time.Now().Before(deadline) {
-				fmt.Fprintf(os.Stderr, "chiron: waiting for the server (%v)\n", err)
-				time.Sleep(3 * time.Second)
-				continue
-			}
-			return err
-		}
-		data, err := io.ReadAll(resp.Body)
-		resp.Body.Close()
-		if err != nil {
-			return err
-		}
-		if resp.StatusCode == http.StatusBadGateway || resp.StatusCode == http.StatusServiceUnavailable || resp.StatusCode == http.StatusGatewayTimeout {
-			if time.Now().Before(deadline) {
-				fmt.Fprintf(os.Stderr, "chiron: waiting for the server (%d)\n", resp.StatusCode)
-				time.Sleep(3 * time.Second)
-				continue
-			}
-		}
-		if resp.StatusCode/100 != 2 {
-			var e struct {
-				Detail string `json:"detail"`
-			}
-			json.Unmarshal(data, &e)
-			if e.Detail == "" {
-				e.Detail = strings.TrimSpace(string(data))
-			}
-			return &apiError{status: resp.StatusCode, detail: e.Detail}
-		}
-		if out == nil {
-			return nil
-		}
-		return json.Unmarshal(data, out)
-	}
+	*bookclient.Client
 }
 
 func pretty(v any) string {
@@ -221,58 +146,14 @@ func pretty(v any) string {
 	return string(b) + "\n"
 }
 
-// A row of the shelf, as GET /subjects lists it.
-type row struct {
-	ID           string `json:"id"`
-	Title        string `json:"title"`
-	Kind         string `json:"kind"`
-	UnitsTotal   int    `json:"units_total"`
-	UnitsCleared int    `json:"units_cleared"`
-	Status       string `json:"status,omitempty"`
-	Error        string `json:"error,omitempty"`
-	Scale        string `json:"scale,omitempty"`
-	Book         string `json:"book,omitempty"`
-	Progress     string `json:"progress,omitempty"`
-}
-
-type shelfReply struct {
-	Subjects []row  `json:"subjects"`
-	Active   string `json:"active"`
-}
-
-func (c *client) rows() (shelfReply, error) {
-	var s shelfReply
-	err := c.call("GET", "/subjects", nil, &s)
-	return s, err
-}
-
-// where says, in a few words, where a row stands.
-func where(r row, active string) string {
-	switch {
-	case r.Status == "failed":
-		return "failed: " + r.Error
-	case r.Status != "" && r.Status != "ready":
-		if r.Progress != "" {
-			return r.Status + ", " + r.Progress
-		}
-		return r.Status
-	case r.Kind == "primer":
-		return "ready"
-	case r.ID == active:
-		return fmt.Sprintf("%d/%d units, open now", r.UnitsCleared, r.UnitsTotal)
-	default:
-		return fmt.Sprintf("%d/%d units", r.UnitsCleared, r.UnitsTotal)
-	}
-}
-
 func (c *client) shelf() (string, error) {
-	s, err := c.rows()
+	s, err := c.Shelf()
 	if err != nil {
 		return "", err
 	}
 	var b strings.Builder
 	for _, r := range s.Subjects {
-		fmt.Fprintf(&b, "%-44s %-8s %-28s %s\n", r.ID, r.Kind, where(r, s.Active), r.Title)
+		fmt.Fprintf(&b, "%-44s %-8s %-28s %s\n", r.ID, r.Kind, bookclient.Where(r, s.Active), r.Title)
 	}
 	return b.String(), nil
 }
@@ -322,7 +203,7 @@ func (c *client) capture(args []string, stdin io.Reader) (string, error) {
 		return "", fmt.Errorf("%w: nothing to capture", errUsage)
 	}
 	var out map[string]any
-	err = c.call("POST", "/primer/capture", map[string]any{
+	err = c.Call("POST", "/primer/capture", map[string]any{
 		"text": passage, "prompt": *prompt, "scale": *scale, "title": *title,
 		"source_url": *url, "source_app": *app,
 	}, &out)
@@ -351,9 +232,9 @@ func (c *client) plan(args []string) (string, error) {
 	}
 	var out map[string]any
 	if *say != "" {
-		err = c.call("POST", "/primer/"+id+"/plan", map[string]string{"text": *say}, &out)
+		err = c.Call("POST", "/primer/"+id+"/plan", map[string]string{"text": *say}, &out)
 	} else {
-		err = c.call("GET", "/primer/"+id+"/plan", nil, &out)
+		err = c.Call("GET", "/primer/"+id+"/plan", nil, &out)
 	}
 	if err != nil {
 		return "", err
@@ -390,7 +271,7 @@ func (c *client) build(args []string) (string, error) {
 		body = map[string]string{"brief": b}
 	}
 	var out map[string]any
-	if err := c.call("POST", "/primer/"+id+"/build", body, &out); err != nil {
+	if err := c.Call("POST", "/primer/"+id+"/build", body, &out); err != nil {
 		return "", err
 	}
 	return pretty(out), nil
@@ -403,7 +284,7 @@ func (c *client) discard(args []string) (string, error) {
 		return "", err
 	}
 	var out map[string]any
-	if err := c.call("POST", "/primer/"+id+"/discard", nil, &out); err != nil {
+	if err := c.Call("POST", "/primer/"+id+"/discard", nil, &out); err != nil {
 		return "", err
 	}
 	return pretty(out), nil
@@ -421,7 +302,7 @@ func (c *client) delete(args []string) (string, error) {
 		return "", err
 	}
 	route := "/primer/" + id
-	if rows, err := c.rows(); err == nil {
+	if rows, err := c.Shelf(); err == nil {
 		for _, r := range rows.Subjects {
 			if r.ID == id && r.Kind == "book" {
 				route = "/subjects/" + id
@@ -429,7 +310,7 @@ func (c *client) delete(args []string) (string, error) {
 		}
 	}
 	var out json.RawMessage
-	if err := c.call("DELETE", route, nil, &out); err != nil {
+	if err := c.Call("DELETE", route, nil, &out); err != nil {
 		return "", err
 	}
 	return pretty(out), nil
@@ -441,7 +322,7 @@ func (c *client) status(args []string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	s, err := c.rows()
+	s, err := c.Shelf()
 	if err != nil {
 		return "", err
 	}
@@ -451,13 +332,13 @@ func (c *client) status(args []string) (string, error) {
 			continue
 		}
 		if r.Status != "" && r.Status != "ready" {
-			if err := c.call("GET", "/primer/"+id+"/plan", nil, &out); err == nil {
+			if err := c.Call("GET", "/primer/"+id+"/plan", nil, &out); err == nil {
 				return pretty(out), nil
 			}
 		}
 		return pretty(r), nil
 	}
-	if err := c.call("GET", "/teach/jobs?slug="+id, nil, &out); err == nil {
+	if err := c.Call("GET", "/teach/jobs?slug="+id, nil, &out); err == nil {
 		return pretty(out), nil
 	}
 	return "", fmt.Errorf("no subject %q", id)
@@ -479,11 +360,11 @@ func (c *client) wait(args []string) (string, error) {
 	book := ""
 	last := ""
 	for {
-		s, err := c.rows()
+		s, err := c.Shelf()
 		if err != nil {
 			return "", err
 		}
-		var found *row
+		var found *bookclient.Row
 		for i := range s.Subjects {
 			if s.Subjects[i].ID == id {
 				found = &s.Subjects[i]
@@ -506,14 +387,14 @@ func (c *client) wait(args []string) (string, error) {
 				Total int    `json:"units_total"`
 				Error string `json:"error"`
 			}
-			if err := c.call("GET", "/teach/jobs?slug="+id, nil, &job); err != nil {
+			if err := c.Call("GET", "/teach/jobs?slug="+id, nil, &job); err != nil {
 				return "", fmt.Errorf("no subject %q on the shelf and no job for it", id)
 			}
 			switch job.Stage {
 			case "failed":
 				return pretty(job), fmt.Errorf("%s failed: %s", id, job.Error)
 			case "ready":
-				found = &row{ID: id, Kind: "book"}
+				found = &bookclient.Row{ID: id, Kind: "book"}
 			default:
 				line := fmt.Sprintf("%s, %d/%d units", job.Stage, job.Done, job.Total)
 				if line != last {
@@ -537,7 +418,7 @@ func (c *client) wait(args []string) (string, error) {
 		case "", "ready":
 			return pretty(found), nil
 		}
-		if line := where(*found, s.Active); line != last {
+		if line := bookclient.Where(*found, s.Active); line != last {
 			fmt.Fprintf(os.Stderr, "chiron: %s is %s\n", found.ID, line)
 			last = line
 		}
@@ -547,25 +428,6 @@ func (c *client) wait(args []string) (string, error) {
 		case <-time.After(*every):
 		}
 	}
-}
-
-var (
-	blockEnd = regexp.MustCompile(`(?i)</(p|div|h[1-6]|li|blockquote|pre|tr|section|article|figcaption)>|<br\s*/?>`)
-	tags     = regexp.MustCompile(`(?s)<[^>]*>`)
-	blanks   = regexp.MustCompile(`\n{3,}`)
-)
-
-// plain is the text of a rendered chapter: block ends become line breaks,
-// tags go, entities come back.
-func plain(h string) string {
-	h = blockEnd.ReplaceAllString(h, "\n\n")
-	h = tags.ReplaceAllString(h, "")
-	h = html.UnescapeString(h)
-	lines := strings.Split(h, "\n")
-	for i, l := range lines {
-		lines[i] = strings.TrimSpace(l)
-	}
-	return strings.TrimSpace(blanks.ReplaceAllString(strings.Join(lines, "\n"), "\n\n"))
 }
 
 // page sends a URL to be read here, and prints the card it became.
@@ -585,7 +447,7 @@ func (c *client) sendLink(name, path string, args []string) (string, error) {
 		return "", fmt.Errorf("%w: %s needs a URL", errUsage, name)
 	}
 	var out json.RawMessage
-	if err := c.call("POST", path, map[string]any{"url": url}, &out); err != nil {
+	if err := c.Call("POST", path, map[string]any{"url": url}, &out); err != nil {
 		return "", err
 	}
 	return pretty(out), nil
@@ -600,12 +462,12 @@ func (c *client) feeds(args []string) (string, error) {
 	}
 	var out json.RawMessage
 	if *check {
-		if err := c.call("POST", "/feeds/refresh?force=1", nil, &out); err != nil {
+		if err := c.Call("POST", "/feeds/refresh?force=1", nil, &out); err != nil {
 			return "", err
 		}
 		return pretty(out), nil
 	}
-	if err := c.call("GET", "/feeds", nil, &out); err != nil {
+	if err := c.Call("GET", "/feeds", nil, &out); err != nil {
 		return "", err
 	}
 	return pretty(out), nil
@@ -618,57 +480,15 @@ func (c *client) read(args []string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	ch, err := c.chapter(id, *unit)
+	ch, err := c.Chapter(id, *unit)
 	if err != nil {
 		return "", err
 	}
-	return fmt.Sprintf("# %s\n\n%s\n", ch.Title, plain(ch.HTML)), nil
-}
-
-// A chapter as the server hands it to a reader.
-type chapter struct {
-	Unit  string `json:"unit"`
-	Title string `json:"title"`
-	HTML  string `json:"html"`
-}
-
-// chapter is the unit named, or the current one when unit is empty.
-func (c *client) chapter(id, unit string) (*chapter, error) {
-	var out struct {
-		Chapter        *chapter `json:"chapter"`
-		Authoring      bool     `json:"authoring"`
-		AuthoringError string   `json:"authoring_error"`
-	}
-	path := "/chapter/" + id
-	if unit != "" {
-		path += "?unit=" + unit
-	}
-	if err := c.call("GET", path, nil, &out); err != nil {
-		return nil, err
-	}
-	if out.Chapter == nil && unit == "" && !out.Authoring && out.AuthoringError == "" {
-		// Nothing has been opened yet: open it the way the app does, which
-		// makes the first unit current and returns its chapter.
-		if err := c.call("POST", "/exchange", map[string]string{"subject": id, "phase": "start"}, &out); err != nil {
-			return nil, err
-		}
-	}
-	if out.Chapter == nil {
-		if out.AuthoringError != "" {
-			return nil, fmt.Errorf("%s: %s", id, out.AuthoringError)
-		}
-		if out.Authoring {
-			return nil, fmt.Errorf("%s is still being written", id)
-		}
-		return nil, fmt.Errorf("%s has no chapter to read", id)
-	}
-	return out.Chapter, nil
+	return fmt.Sprintf("# %s\n\n%s\n", ch.Title, bookclient.Plain(ch.HTML)), nil
 }
 
 // comments prints what the reader said, with the comment tool, about
-// passages of a chapter: remarks meant for another reader, so each comes
-// under the words it is about, in the order of the page. The app's share
-// button writes the same text (Mark.commentsMarkdown).
+// passages of a chapter, each under the words it is about.
 func (c *client) comments(args []string) (string, error) {
 	fs := flags("comments", args)
 	unit := fs.String("unit", "", "a unit of a book; the current one when empty")
@@ -676,68 +496,7 @@ func (c *client) comments(args []string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	ch, err := c.chapter(id, *unit)
-	if err != nil {
-		return "", err
-	}
-	var notes struct {
-		Marks []struct {
-			Kind     string `json:"kind"`
-			Start    int    `json:"start"`
-			End      int    `json:"end"`
-			Text     string `json:"text"`
-			Detached bool   `json:"detached"`
-			Question string `json:"question"`
-			Thread   []struct {
-				Question string `json:"question"`
-			} `json:"thread"`
-		} `json:"marks"`
-	}
-	var missing *apiError
-	if err := c.call("GET", "/annotations/"+id+"/"+ch.Unit, nil, &notes); err != nil && !(errors.As(err, &missing) && missing.status == http.StatusNotFound) {
-		return "", err
-	}
-	marks := notes.Marks[:0]
-	for _, m := range notes.Marks {
-		if m.Kind == "comment" && m.Question != "" {
-			marks = append(marks, m)
-		}
-	}
-	if len(marks) == 0 {
-		return fmt.Sprintf("No comments on %s (%s, %s).\n", ch.Title, id, ch.Unit), nil
-	}
-	// The page's order, with passages a revised copy dropped after it.
-	sort.SliceStable(marks, func(i, j int) bool {
-		a, b := marks[i], marks[j]
-		if a.Detached != b.Detached {
-			return b.Detached
-		}
-		if a.Detached {
-			return false
-		}
-		if a.Start != b.Start {
-			return a.Start < b.Start
-		}
-		return a.End < b.End
-	})
-	var b strings.Builder
-	fmt.Fprintf(&b, "# Comments on %s\n", ch.Title)
-	for _, m := range marks {
-		b.WriteString("\n")
-		for _, line := range strings.Split(m.Text, "\n") {
-			b.WriteString(strings.TrimRight("> "+line, " ") + "\n")
-		}
-		if m.Detached {
-			b.WriteString("\n(This passage is no longer in the text.)\n")
-		}
-		fmt.Fprintf(&b, "\n%s\n", m.Question)
-		for _, t := range m.Thread {
-			if t.Question != "" {
-				fmt.Fprintf(&b, "\n%s\n", t.Question)
-			}
-		}
-	}
-	return b.String(), nil
+	return c.Comments(id, *unit)
 }
 
 func (c *client) teach(args []string) (string, error) {
@@ -770,7 +529,7 @@ func (c *client) teach(args []string) (string, error) {
 		body["plan_only"] = true
 	}
 	var out map[string]any
-	if err := c.call("POST", "/teach/create", body, &out); err != nil {
+	if err := c.Call("POST", "/teach/create", body, &out); err != nil {
 		return "", err
 	}
 	return pretty(out), nil

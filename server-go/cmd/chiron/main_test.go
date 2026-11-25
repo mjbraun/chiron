@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"github.com/mjbraun/chiron/server/bookclient"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -107,7 +108,7 @@ func newFake(t *testing.T) (*fake, *client) {
 	f := &fake{t: t}
 	srv := httptest.NewServer(http.HandlerFunc(f.serve))
 	t.Cleanup(srv.Close)
-	return f, &client{url: srv.URL, key: "k1", http: srv.Client(), patience: time.Second}
+	return f, &client{&bookclient.Client{URL: srv.URL, Key: "k1", HTTP: srv.Client(), Patience: time.Second}}
 }
 
 func TestShelfIsATableWithWhereEachRowStands(t *testing.T) {

@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/mjbraun/chiron/server/bookclient"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -79,7 +80,7 @@ func writeClient(t *testing.T) (*client, *writeFake) {
 	f := &writeFake{bodies: map[string]map[string]any{}, raw: map[string][]byte{}}
 	srv := httptest.NewServer(http.HandlerFunc(f.serve))
 	t.Cleanup(srv.Close)
-	return &client{url: srv.URL, key: "k", http: srv.Client()}, f
+	return &client{&bookclient.Client{URL: srv.URL, Key: "k", HTTP: srv.Client()}}, f
 }
 
 func file(t *testing.T, name, text string) string {
