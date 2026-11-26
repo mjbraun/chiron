@@ -3,12 +3,14 @@ package personal
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"regexp"
 	"sort"
 	"strings"
 	"testing"
+	"time"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -190,5 +192,29 @@ func TestCallsAreLogged(t *testing.T) {
 	}
 	if !strings.Contains(got, "personal: tools/list 5 tools ") {
 		t.Errorf("tools/list not logged:\n%s", got)
+	}
+}
+
+// Claude's handshake is one POST carrying initialize; the answer has to
+// arrive and the stream has to close at once, or the client waits on it
+// and gives the server up.
+func TestInitializeAnswersAtOnce(t *testing.T) {
+	h, _ := newChironHarness(t)
+	tok := h.token("chiron:read")["access_token"].(string)
+	body := `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"claude","version":"1"}}}`
+	req, _ := http.NewRequest("POST", h.srv.URL+"/mcp", strings.NewReader(body))
+	req.Header.Set("Authorization", "Bearer "+tok)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json, text/event-stream")
+	start := time.Now()
+	resp, err := (&http.Client{Timeout: 5 * time.Second}).Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	took := time.Since(start)
+	if err != nil || took > 2*time.Second || !strings.Contains(string(b), `"serverInfo"`) {
+		t.Errorf("initialize: %v after %s, %d %s\n%s", err, took, resp.StatusCode, resp.Header.Get("Content-Type"), b)
 	}
 }
