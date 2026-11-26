@@ -74,8 +74,11 @@ func logged(l *log.Logger, h http.Handler) http.Handler {
 		start := time.Now()
 		sw := &statusWriter{ResponseWriter: w, status: http.StatusOK}
 		h.ServeHTTP(sw, r)
-		l.Printf("gate: mcp %s %s %d %s from %s %q", r.Method, r.URL.RequestURI(), sw.status,
-			time.Since(start).Round(time.Millisecond), r.Header.Get("Fly-Client-IP"), r.UserAgent())
+		// The sprite's proxy names the caller in Sprite-Client-IP; the
+		// remote address is the proxy's own connection, which tells
+		// whether one connection carried several requests.
+		l.Printf("gate: mcp %s %s %d %s from %s via %s %q", r.Method, r.URL.RequestURI(), sw.status,
+			time.Since(start).Round(time.Millisecond), r.Header.Get("Sprite-Client-IP"), r.RemoteAddr, r.UserAgent())
 	})
 }
 
