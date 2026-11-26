@@ -6,6 +6,8 @@
 package personal
 
 import (
+	"context"
+	"log"
 	"net/http"
 	"time"
 
@@ -33,6 +35,8 @@ type Config struct {
 	Packs    []Pack
 	// Now is the clock; time.Now when nil.
 	Now func() time.Time
+	// Log takes one line per call a client makes; the standard logger when nil.
+	Log *log.Logger
 }
 
 type Server struct {
@@ -98,7 +102,54 @@ func (s *Server) serverFor(r *http.Request) *sdk.Server {
 	for _, p := range s.cfg.Packs {
 		p.Register(srv, has)
 	}
+	srv.AddReceivingMiddleware(logged(s.cfg.Log))
 	return srv
+}
+
+// logged writes one line per call: the method (and the tool), how long it
+// took, and the error if there was one, from the transport or the tool.
+func logged(l *log.Logger) sdk.Middleware {
+	if l == nil {
+		l = log.Default()
+	}
+	return func(next sdk.MethodHandler) sdk.MethodHandler {
+		return func(ctx context.Context, method string, req sdk.Request) (sdk.Result, error) {
+			start := time.Now()
+			res, err := next(ctx, method, req)
+			what := method
+			if c, ok := req.(*sdk.CallToolRequest); ok && c.Params != nil {
+				what += " " + c.Params.Name
+			}
+			took := time.Since(start).Round(time.Millisecond)
+			switch r, _ := res.(*sdk.CallToolResult); {
+			case err != nil:
+				l.Printf("personal: %s %s: %v", what, took, err)
+			case r != nil && r.IsError:
+				l.Printf("personal: %s %s: tool error: %s", what, took, clip(said(r), 200))
+			default:
+				l.Printf("personal: %s %s", what, took)
+			}
+			return res, err
+		}
+	}
+}
+
+// said is the text of a tool's answer, for the log.
+func said(r *sdk.CallToolResult) string {
+	var b []byte
+	for _, c := range r.Content {
+		if t, ok := c.(*sdk.TextContent); ok {
+			b = append(b, t.Text...)
+		}
+	}
+	return string(b)
+}
+
+func clip(s string, n int) string {
+	if len(s) > n {
+		return s[:n] + "..."
+	}
+	return s
 }
 
 // text is a tool's reply when it is words.

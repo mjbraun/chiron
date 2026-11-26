@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"sort"
 	"strings"
 	"testing"
@@ -168,5 +169,26 @@ func TestTheShelfInClaude(t *testing.T) {
 	out, isErr = call(t, cs, "request_change", map[string]any{"project": "stylish", "text": "anything"})
 	if !isErr || !strings.Contains(out, "may not request changes to \"stylish\"") || f.last.path != before {
 		t.Errorf("request beyond the scopes: %v %q %s", isErr, out, f.last.path)
+	}
+}
+
+// Each call Claude makes is one line in the log: what was asked, how long
+// it took, and what went wrong, so a reply like "I can't see Chiron" can
+// be checked against what the server actually did.
+func TestCallsAreLogged(t *testing.T) {
+	h, _ := newChironHarness(t)
+	cs := h.session(t, h.token("chiron:read", "chiron:write")["access_token"].(string))
+	toolNames(t, cs)
+	call(t, cs, "chiron_shelf", nil)
+	call(t, cs, "request_change", map[string]any{"project": "stylish", "text": "anything"})
+	got := h.logged.String()
+	if !regexp.MustCompile(`personal: tools/call chiron_shelf [0-9.]+[µm]?s\n`).MatchString(got) {
+		t.Errorf("shelf call not logged:\n%s", got)
+	}
+	if !strings.Contains(got, "tools/call request_change") || !strings.Contains(got, "tool error: ") || !strings.Contains(got, "may not request changes") {
+		t.Errorf("failed call not logged with its reason:\n%s", got)
+	}
+	if !strings.Contains(got, "personal: tools/list ") {
+		t.Errorf("tools/list not logged:\n%s", got)
 	}
 }

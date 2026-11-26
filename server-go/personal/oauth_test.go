@@ -1,11 +1,13 @@
 package personal
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"io"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -45,6 +47,7 @@ type harness struct {
 	clock  *clock
 	key    string
 	client *http.Client
+	logged bytes.Buffer
 }
 
 func newHarness(t *testing.T, packs ...Pack) *harness {
@@ -63,7 +66,8 @@ func (h *harness) start(packs ...Pack) {
 	if len(packs) == 0 {
 		packs = []Pack{demoPack{}}
 	}
-	s, err := New(Config{Issuer: "https://books.example", Key: h.key, StateDir: h.dir, Packs: packs, Now: h.clock.now})
+	s, err := New(Config{Issuer: "https://books.example", Key: h.key, StateDir: h.dir, Packs: packs, Now: h.clock.now,
+		Log: log.New(&h.logged, "", 0)})
 	if err != nil {
 		h.t.Fatal(err)
 	}
