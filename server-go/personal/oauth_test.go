@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -48,11 +49,12 @@ type harness struct {
 	key    string
 	client *http.Client
 	logged bytes.Buffer
+	keeper *fakeKeeper
 }
 
 func newHarness(t *testing.T, packs ...Pack) *harness {
 	t.Helper()
-	h := &harness{t: t, dir: t.TempDir(), clock: &clock{t: time.Date(2031, 1, 5, 12, 0, 0, 0, time.UTC)}, key: "gatekey"}
+	h := &harness{t: t, dir: t.TempDir(), clock: &clock{t: time.Date(2031, 1, 5, 12, 0, 0, 0, time.UTC)}, key: "gatekey", keeper: &fakeKeeper{}}
 	h.start(packs...)
 	return h
 }
@@ -67,7 +69,7 @@ func (h *harness) start(packs ...Pack) {
 		packs = []Pack{demoPack{}}
 	}
 	s, err := New(Config{Issuer: "https://books.example", Key: h.key, StateDir: h.dir, Packs: packs, Now: h.clock.now,
-		Log: log.New(&h.logged, "", 0)})
+		Log: log.New(&h.logged, "", 0), Awake: h.keeper})
 	if err != nil {
 		h.t.Fatal(err)
 	}
@@ -113,7 +115,10 @@ func (h *harness) register(name string) string {
 	return h.jsonOf(body)["client_id"].(string)
 }
 
-var codeOnPage = regexp.MustCompile(`[A-Z2-9]{3}-[A-Z2-9]{3}`)
+// The code is read from its own element: the refresh link above it
+// carries the pending id, base64url, which now and then has three code
+// characters, a hyphen and three more in it.
+var codeOnPage = regexp.MustCompile(`<div class="code">([A-Z2-9]{3}-[A-Z2-9]{3})</div>`)
 var pollOnPage = regexp.MustCompile(`/oauth/authorize/([A-Za-z0-9_-]+)`)
 
 const verifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"
@@ -135,7 +140,9 @@ func (h *harness) authorize(clientID, scope string) (code, poll string) {
 	if resp.StatusCode != http.StatusOK || !strings.Contains(resp.Header.Get("Content-Type"), "text/html") {
 		h.t.Fatalf("authorize: %d %s\n%s", resp.StatusCode, resp.Header.Get("Content-Type"), body)
 	}
-	code = codeOnPage.FindString(body)
+	if c := codeOnPage.FindStringSubmatch(body); c != nil {
+		code = c[1]
+	}
 	m := pollOnPage.FindStringSubmatch(body)
 	if code == "" || m == nil {
 		h.t.Fatalf("page has no code or poll link:\n%s", body)
@@ -430,3 +437,25 @@ func TestTokensGuardTheServer(t *testing.T) {
 		t.Errorf("grants left: %s", body)
 	}
 }
+
+// fakeKeeper is the sprite runtime's task API as the tests see it: what
+// was asked, in order.
+type fakeKeeper struct {
+	mu    sync.Mutex
+	asked []string
+}
+
+func (k *fakeKeeper) note(s string) error {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	k.asked = append(k.asked, s)
+	return nil
+}
+
+func (k *fakeKeeper) Hold(name string, d time.Duration) error {
+	return k.note("hold " + name + " " + d.String())
+}
+func (k *fakeKeeper) Renew(name string, d time.Duration) error {
+	return k.note("renew " + name + " " + d.String())
+}
+func (k *fakeKeeper) Release(name string) error { return k.note("release " + name) }
