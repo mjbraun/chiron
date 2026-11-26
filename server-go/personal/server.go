@@ -10,8 +10,10 @@ import (
 	"log"
 	"net/http"
 	"strconv"
+	"sync"
 	"time"
 
+	"github.com/mjbraun/chiron/server/devagent"
 	sdkauth "github.com/modelcontextprotocol/go-sdk/auth"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -38,11 +40,22 @@ type Config struct {
 	Now func() time.Time
 	// Log takes one line per call a client makes; the standard logger when nil.
 	Log *log.Logger
+	// Awake holds the sprite awake while a client is talking: the sprite
+	// pauses when no one is connected, and a paused sprite answers
+	// Claude's handshake late enough that Claude gives it up. Nil holds
+	// nothing, which is the case off the sprite.
+	Awake devagent.Keeper
+	// AwakeFor is how long a call keeps the sprite awake; ten minutes when
+	// zero.
+	AwakeFor time.Duration
 }
 
 type Server struct {
 	cfg  Config
 	auth *authServer
+	mu   sync.Mutex
+	// held is when the sprite's hold was last renewed.
+	held time.Time
 }
 
 func New(cfg Config) (*Server, error) {
@@ -103,8 +116,60 @@ func (s *Server) serverFor(r *http.Request) *sdk.Server {
 	for _, p := range s.cfg.Packs {
 		p.Register(srv, has)
 	}
-	srv.AddReceivingMiddleware(logged(s.cfg.Log))
+	srv.AddReceivingMiddleware(logged(s.cfg.Log), s.kept)
 	return srv
+}
+
+// The hold a client's calls keep on the sprite, renewed at most once a
+// minute so a run of calls costs one request to the runtime.
+const (
+	awakeFor   = 10 * time.Minute
+	awakeEvery = time.Minute
+)
+
+// kept renews the sprite's hold on the way in to every call.
+func (s *Server) kept(next sdk.MethodHandler) sdk.MethodHandler {
+	return func(ctx context.Context, method string, req sdk.Request) (sdk.Result, error) {
+		s.stayAwake()
+		return next(ctx, method, req)
+	}
+}
+
+func (s *Server) stayAwake() {
+	if s.cfg.Awake == nil {
+		return
+	}
+	now := s.now()
+	s.mu.Lock()
+	due := s.held.IsZero() || now.Sub(s.held) >= awakeEvery
+	if due {
+		s.held = now
+	}
+	s.mu.Unlock()
+	if !due {
+		return
+	}
+	for_ := s.cfg.AwakeFor
+	if for_ <= 0 {
+		for_ = awakeFor
+	}
+	if err := s.cfg.Awake.Renew("mcp", for_); err != nil {
+		s.log().Printf("personal: keeping the sprite awake: %v", err)
+	}
+}
+
+func (s *Server) now() time.Time {
+	if s.cfg.Now != nil {
+		return s.cfg.Now()
+	}
+	return time.Now()
+}
+
+func (s *Server) log() *log.Logger {
+	if s.cfg.Log != nil {
+		return s.cfg.Log
+	}
+	return log.Default()
 }
 
 // logged writes one line per call: the method (and the tool), how long it

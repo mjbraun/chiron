@@ -450,7 +450,10 @@ each app has to bring its data within reach of its pack.
   no auth, running as Matt with the CLI's token. It reaches no phone and
   is thrown away once I2 exists; its point is to learn which tools Matt
   reaches for before the remote server is designed around them.
-- **I2, the server.** Built 2026-11-25 as planned, with these facts:
+- **I2, the server.** Built 2026-11-25 as planned, with these facts
+  (and, from 2026-11-26, one line in its log per call, and a ten-minute
+  hold on the sprite renewed by each call, since a paused sprite answers
+  Claude's handshake too late):
   the package is `server-go/personal` (`mcp` is the SDK's name), on the
   official Go SDK's streamable HTTP transport, stateless; the gate's
   `-mcp` flag defaults to 8083, so `make deploy-gate` is all it needs;

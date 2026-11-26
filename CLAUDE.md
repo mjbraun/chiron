@@ -30,7 +30,10 @@ You are on the machine that serves the book. Facts that matter:
   in `server-go/personal` that call the book server on 8081 with the
   server's key. A new client's code is approved from the Chiron app with
   the gate's key (`POST /oauth/approvals`); `GET /oauth/grants` lists
-  what is granted and `DELETE /oauth/grants/{id}` takes it back.
+  what is granted and `DELETE /oauth/grants/{id}` takes it back. Each
+  call renews a ten-minute hold on the sprite (runtime task `mcp`), since
+  a paused sprite answers Claude's handshake too late; its log has one
+  line per call.
 - The sprite has 8 GB and serves the book while you work. Run one heavy
   thing at a time (`make test` uses `-p 2` and `CHIRON_RENDER=0`, so no
   Chromium; do not run a build beside it).

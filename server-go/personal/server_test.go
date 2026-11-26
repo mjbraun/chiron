@@ -218,3 +218,22 @@ func TestInitializeAnswersAtOnce(t *testing.T) {
 		t.Errorf("initialize: %v after %s, %d %s\n%s", err, took, resp.StatusCode, resp.Header.Get("Content-Type"), b)
 	}
 }
+
+// A client's calls hold the sprite awake: the sprite pauses when no one
+// is connected, and a paused sprite answers Claude's handshake late
+// enough that Claude gives it up. One renewal a minute covers a run of
+// calls; the hold runs out on its own ten minutes after the last.
+func TestCallsHoldTheSpriteAwake(t *testing.T) {
+	h, _ := newChironHarness(t)
+	cs := h.session(t, h.token("chiron:read")["access_token"].(string))
+	call(t, cs, "chiron_shelf", nil)
+	call(t, cs, "chiron_shelf", nil)
+	if got := strings.Join(h.keeper.asked, ";"); got != "renew mcp 10m0s" {
+		t.Errorf("after a handshake and two calls in a moment: %q", got)
+	}
+	h.clock.t = h.clock.t.Add(2 * time.Minute)
+	call(t, cs, "chiron_shelf", nil)
+	if got := strings.Join(h.keeper.asked, ";"); got != "renew mcp 10m0s;renew mcp 10m0s" {
+		t.Errorf("two minutes on: %q", got)
+	}
+}

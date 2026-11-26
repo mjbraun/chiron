@@ -934,3 +934,28 @@ the Go; a Python listener on 8080 is the cleanest way to take our code out
 of the question, and the gate's own log is how to see what the proxy
 actually delivered. The repro for the sprites team:
 `for i in $(seq 12); do curl -s -m 6 -o /dev/null -w '%{http_code} ' https://chiron2-btph.sprites.app/mcp; done`.
+
+## A paused sprite loses Claude's connector (2026-11-26)
+
+With the connector approved and working, Claude on the phone reported
+"timed out on connect (30s)" and three failed shelf calls, while the MCP
+server's log showed every `initialize` answered in 0 ms. The gate's log
+had the tell: those same handshakes held for 15, 16 or 31 seconds, and
+lines the MCP server wrote at 19:04:09 reached the log collector at
+19:04:25. The sprite was being paused between Claude's calls, since
+nothing kept it awake once the ssh session ended, and a handshake that
+lands on a paused sprite is answered after Claude's 30-second limit. A
+duration in the gate log that the upstream did not spend is a freeze.
+
+The fix is the one the dev agent and the book server already use: a
+runtime task (`PUT /v1/tasks/mcp`, which creates or extends) renewed on
+each call, at most once a minute, for ten minutes. Off the sprite there
+is no socket and nothing is held. The sprite's own `/v1/tasks` API
+answers 409 to a second `POST` of the same name and 200 to a `PUT` of a
+name that does not exist yet, so `Renew` alone is the whole protocol.
+
+Also found on the way: the OAuth test harness read the user code with a
+regex over the whole page, and the refresh link above it carries the
+pending id, which now and then contains three code characters, a hyphen
+and three more. One run in twenty approved the wrong "code" and failed
+with "no such code waiting". The code is read from its own element now.

@@ -28,6 +28,7 @@ func main() {
 	book := flag.String("book", "http://127.0.0.1:8081", "the book server")
 	config := flag.String("config", "", "the book server's config.yaml, for its projects")
 	state := flag.String("state", "", "where clients and grants are kept")
+	spriteAPI := flag.String("sprite-api", "/.sprite/api.sock", "the sprite runtime's API, which holds the sprite awake while a client is talking")
 	flag.Parse()
 	if *issuer == "" || *state == "" {
 		log.Fatal("-issuer and -state are required")
@@ -48,10 +49,16 @@ func main() {
 	}
 	client := &bookclient.Client{URL: strings.TrimRight(*book, "/"), Key: key, HTTP: &http.Client{Timeout: 5 * time.Minute}, Patience: 10 * time.Second,
 		Log: func(format string, args ...any) { log.Printf("book: "+format, args...) }}
-	srv, err := personal.New(personal.Config{
+	cfg := personal.Config{
 		Issuer: strings.TrimRight(*issuer, "/"), Key: key, StateDir: *state,
 		Packs: []personal.Pack{personal.ChironPack{Book: client}, personal.RequestsPack{Book: client, Projects: projects}},
-	})
+	}
+	// On a sprite the runtime's API holds it awake while a client is
+	// talking; nothing else keeps it from pausing between Claude's calls.
+	if _, err := os.Stat(*spriteAPI); err == nil {
+		cfg.Awake = devagent.SpriteTasks{Socket: *spriteAPI}
+	}
+	srv, err := personal.New(cfg)
 	if err != nil {
 		log.Fatal(err)
 	}
