@@ -500,11 +500,18 @@ each app has to bring its data within reach of its pack.
   pack's tools are its API to Claude. The `DevRequests` package from H4
   is where the snapshot sender lives, since it is already the one piece
   every app carries that talks to the sprite.
-- **I4, the connector.** Added once at claude.ai, Settings, Connectors,
-  "Add custom connector", with the gate's `/mcp` URL; Claude registers
-  as a client, Matt approves the code on the iPad, and the tools are in
-  Claude on the phone, the iPad and the Mac. The stdio probe comes out of
-  Claude Desktop's config then.
+- **I4, the connector.** Done 2026-11-26. Added once at claude.ai,
+  Settings, Connectors, "Add custom connector", with the gate's `/mcp`
+  URL; Claude registered itself (redirect URI
+  `https://claude.ai/api/mcp/auth_callback`), Matt approved the code in
+  Chiron on the iPhone with all three scopes, and Claude's first tool
+  calls followed within seconds. The waiting page's 3-second refresh
+  carried the approval to the browser without script. One snag, not
+  ours: the sprite's public proxy sometimes drops the request after the
+  SDK's unauthenticated 401 on `/mcp` (LESSONS.md, 2026-11-26), which is
+  the one call the connector check makes; adding the connector again when
+  the proxy is behaving gets past it, and a connector holding a token
+  never sees that 401 again. There was no stdio probe to retire.
 - **Security.** The gate's bearer key stays the wall for everything the
   apps do; the MCP tokens are a second kind of credential, scoped,
   revocable from the Chiron app's server settings, never the server
