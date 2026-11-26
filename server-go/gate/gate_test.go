@@ -2,8 +2,10 @@ package gate
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -231,5 +233,39 @@ func TestMCPRoutesGoToTheMCPServer(t *testing.T) {
 	resp.Body.Close()
 	if string(b) != "book /mcp" {
 		t.Errorf("without an MCP server: %q", b)
+	}
+}
+
+func TestMCPRequestsAreLogged(t *testing.T) {
+	book := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "book") }))
+	t.Cleanup(book.Close)
+	mcp := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("WWW-Authenticate", `Bearer resource_metadata="x"`)
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+	}))
+	t.Cleanup(mcp.Close)
+	bookURL, _ := url.Parse(book.URL)
+	mcpURL, _ := url.Parse(mcp.URL)
+	var logged bytes.Buffer
+	srv := httptest.NewServer(Handler(Config{Key: "k1", Upstream: bookURL, MCP: mcpURL, SSHAddr: echoListener(t),
+		Log: log.New(&logged, "", 0)}))
+	t.Cleanup(srv.Close)
+
+	resp, err := http.Post(srv.URL+"/mcp", "application/json", strings.NewReader("{}"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if _, err := http.Get(srv.URL + "/ping"); err != nil {
+		t.Fatal(err)
+	}
+	// What a client asked of the MCP server and what it got, so a connector
+	// that refuses the server can be followed; the book's own traffic is
+	// the book's business.
+	if got := logged.String(); !strings.Contains(got, "POST /mcp 401") {
+		t.Errorf("log:\n%s", got)
+	}
+	if strings.Contains(logged.String(), "/ping") {
+		t.Errorf("the book's requests are logged:\n%s", logged.String())
 	}
 }

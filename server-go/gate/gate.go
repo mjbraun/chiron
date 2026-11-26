@@ -31,6 +31,10 @@ type Config struct {
 	MCP *url.URL
 	// SSHAddr is where sshd listens, on loopback.
 	SSHAddr string
+	// Log takes one line per request the MCP server answers, so a
+	// connector that will not take the server can be followed from here.
+	// Nil is the standard logger.
+	Log *log.Logger
 }
 
 // The largest frame a client may send. io.Copy on the far side writes in
@@ -52,12 +56,42 @@ func Handler(cfg Config) http.Handler {
 	if cfg.MCP != nil {
 		mcp := httputil.NewSingleHostReverseProxy(cfg.MCP)
 		mcp.ErrorLog = log.Default()
+		l := cfg.Log
+		if l == nil {
+			l = log.Default()
+		}
 		for _, p := range []string{"/mcp", "/oauth/", "/.well-known/"} {
-			mux.Handle(p, mcp)
+			mux.Handle(p, logged(l, mcp))
 		}
 	}
 	return mux
 }
+
+// logged writes what was asked and what was answered, once the answer is
+// done. The body is not read: a token lives in it.
+func logged(l *log.Logger, h http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
+		sw := &statusWriter{ResponseWriter: w, status: http.StatusOK}
+		h.ServeHTTP(sw, r)
+		l.Printf("gate: mcp %s %s %d %s from %s %q", r.Method, r.URL.RequestURI(), sw.status,
+			time.Since(start).Round(time.Millisecond), r.Header.Get("Fly-Client-IP"), r.UserAgent())
+	})
+}
+
+// statusWriter remembers the status for the log. Unwrap lets the proxy
+// flush through it for a streamed answer.
+type statusWriter struct {
+	http.ResponseWriter
+	status int
+}
+
+func (s *statusWriter) WriteHeader(code int) {
+	s.status = code
+	s.ResponseWriter.WriteHeader(code)
+}
+
+func (s *statusWriter) Unwrap() http.ResponseWriter { return s.ResponseWriter }
 
 // tunnel pipes a WebSocket to sshd until either side closes. The target is
 // fixed by configuration; nothing in the request chooses where bytes go.
