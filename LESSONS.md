@@ -904,3 +904,33 @@ symptom, the cause, what to do. Add to it in the same commit as the fix.
   keeps the public Host; `DisableLocalhostProtection: true` is right
   there, because the gate is the public face. `TestTokensGuardTheServer`
   and `TestTheShelfInClaude` in `server-go/personal` hold both.
+
+## The sprite's public proxy drops some requests after the MCP SDK's 401 (2026-11-26)
+
+Claude's connector check failed twice with "Couldn't check the server", and
+the gate log (new that day: one line per MCP request, with the proxy's
+connection address) showed each failing request arriving with its
+connection already closed, so the gate's reverse proxy answered 502
+"context canceled" in 0 ms. From outside, `GET /mcp` answers in a rhythm,
+`401 000 000 401 000 000 ...`, while every other response from the same
+server through the same gate route (metadata 200, `/oauth/token` 400, the
+gate key's own 401 on `/oauth/approvals`) answers every time, and inside
+the sprite the same requests pass every time.
+
+What ruled our code out: a bare Python `http.server` stood in for the gate
+on 8080 for two minutes (stop `chiron-gate`, run the listener under
+`timeout`, start the gate from a trap) and reproduced the rhythm. It saw
+each dropped request arrive and got `BrokenPipeError` writing the answer:
+the proxy sends the request and closes. In that listener the drops needed
+all three of path `/mcp`, a `WWW-Authenticate: Bearer` header and the
+SDK's body `no bearer token`; change any one and nine of nine passed. But
+a third window passed everything, control included, so the trigger is
+stateful on the platform side, not a fixed rule. Stripping
+`WWW-Authenticate` at the gate did not help while the state was bad.
+
+Lessons: when the public URL misbehaves, test from inside the sprite
+(`curl http://127.0.0.1:8080/...` with the public `Host`) before touching
+the Go; a Python listener on 8080 is the cleanest way to take our code out
+of the question, and the gate's own log is how to see what the proxy
+actually delivered. The repro for the sprites team:
+`for i in $(seq 12); do curl -s -m 6 -o /dev/null -w '%{http_code} ' https://chiron2-btph.sprites.app/mcp; done`.
