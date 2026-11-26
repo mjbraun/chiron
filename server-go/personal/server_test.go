@@ -188,7 +188,7 @@ func TestCallsAreLogged(t *testing.T) {
 	if !strings.Contains(got, "tools/call request_change") || !strings.Contains(got, "tool error: ") || !strings.Contains(got, "may not request changes") {
 		t.Errorf("failed call not logged with its reason:\n%s", got)
 	}
-	if !strings.Contains(got, "personal: tools/list 4 tools ") {
+	if !strings.Contains(got, "personal: tools/list 5 tools ") {
 		t.Errorf("tools/list not logged:\n%s", got)
 	}
 }
