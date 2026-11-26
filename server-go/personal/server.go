@@ -9,6 +9,7 @@ import (
 	"context"
 	"log"
 	"net/http"
+	"strconv"
 	"time"
 
 	sdkauth "github.com/modelcontextprotocol/go-sdk/auth"
@@ -127,6 +128,9 @@ func logged(l *log.Logger) sdk.Middleware {
 			case r != nil && r.IsError:
 				l.Printf("personal: %s %s: tool error: %s", what, took, clip(said(r), 200))
 			default:
+				if lt, ok := res.(*sdk.ListToolsResult); ok {
+					what += " " + strconv.Itoa(len(lt.Tools)) + " tools"
+				}
 				l.Printf("personal: %s %s", what, took)
 			}
 			return res, err
