@@ -504,6 +504,17 @@ final class Sync: ObservableObject, ChironService {
         let _: ApprovalAnswer = try await post("/oauth/approvals", body: body, timeout: 15)
     }
 
+    /// What clients hold on the MCP server, and taking one back.
+    func grants() async throws -> [Grant] {
+        let reply: GrantsReply = try await get("/oauth/grants", timeout: 10)
+        return reply.grants
+    }
+
+    func revokeGrant(id: String) async throws {
+        let (code, _) = try await sendRaw("DELETE", "/oauth/grants/\(id)", body: nil, timeout: 15)
+        guard code == 204 else { throw ServiceError.status(code) }
+    }
+
     func documentPosition(id: String, page: Int, position: Double) async throws {
         let body = try JSONSerialization.data(withJSONObject: ["page": page, "position": position])
         let (code, _) = try await sendRaw("PUT", "/documents/\(id)/position", body: body, timeout: 15)

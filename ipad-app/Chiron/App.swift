@@ -570,6 +570,11 @@ struct ConnectionSettings: View {
 
                 AgentSection(agent: library.agent)
 
+                // What Claude holds through the MCP server on the sprite
+                // (SPRITE-DEV-PLAN.md phase I); the list and the revoke
+                // live in the shared package, like the approval card.
+                GrantsSection().environmentObject(library.changes)
+
                 Section { ConnectionBadge() }
             }
             .navigationTitle("Connection")
