@@ -45,7 +45,7 @@ func TestAgentCommandsReachTheApp(t *testing.T) {
 	if _, resp, err := websocket.Dial(ctx, wsURL, nil); err == nil || resp == nil || resp.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("app socket without the key: err=%v resp=%v", err, resp)
 	}
-	ws, _, err := websocket.Dial(ctx, wsURL+"&token=k1", nil)
+	ws, _, err := websocket.Dial(ctx, wsURL, &websocket.DialOptions{HTTPHeader: http.Header{"Authorization": {"Bearer k1"}}})
 	if err != nil {
 		t.Fatal(err)
 	}

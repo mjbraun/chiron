@@ -7,6 +7,8 @@ import (
 	"strings"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/mjbraun/chiron/server/auth"
 )
 
 // Project is one app whose change requests this sprite takes
@@ -65,7 +67,7 @@ func LoadProjects(configPath string) (map[string]Project, error) {
 }
 
 func (p Project) check(name string) error {
-	if !ValidProjectName(name) {
+	if !auth.ProjectName(name) {
 		return fmt.Errorf("project %q: a name is letters, digits, dots, hyphens and underscores", name)
 	}
 	if p.Repo == "" {
@@ -78,23 +80,6 @@ func (p Project) check(name string) error {
 		return fmt.Errorf("project %s: deploy_paths without a deploy command", name)
 	}
 	return nil
-}
-
-// ValidProjectName says whether a name can be a path segment and a word in
-// a route: the same rule the build Mac's runner applies.
-func ValidProjectName(name string) bool {
-	if name == "" || name == "latest" {
-		return false
-	}
-	for i, r := range name {
-		switch {
-		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9':
-		case i > 0 && (r == '.' || r == '-' || r == '_'):
-		default:
-			return false
-		}
-	}
-	return true
 }
 
 // ProjectNames is the projects in a fixed order.

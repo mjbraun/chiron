@@ -597,7 +597,7 @@ func (s *Server) Handler() http.Handler {
 	return s.requireToken(mux)
 }
 
-// requireToken guards everything except /ping.
+// requireToken guards everything auth.Open does not name.
 //
 // An empty token leaves the server open, which is correct on the flight LAN
 // where the only client is the iPad on a Mac-hosted network. It is not optional
@@ -605,7 +605,7 @@ func (s *Server) Handler() http.Handler {
 // model budget.
 func (s *Server) requireToken(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if s.token != "" && r.URL.Path != "/ping" && !buildFileOpen(r.URL.Path) && !auth.Authorized(r, s.token) {
+		if s.token != "" && !auth.Open(r.URL.Path) && !auth.Authorized(r, s.token) {
 			writeJSON(w, http.StatusUnauthorized, map[string]string{"detail": "unauthorized"})
 			return
 		}

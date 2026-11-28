@@ -9,9 +9,12 @@ is the subject `ai`, `corpus-v2/` is `data`), and an iPad app
 You are on the machine that serves the book. Facts that matter:
 
 - The live server is `chiron-server` on `127.0.0.1:8081`, behind
-  `chiron-gate` on `0.0.0.0:8080` (the public URL). Its state under
-  `/home/sprite/chiron/state` is Matt's real learner record. Never point
-  a test or a script at 8080 or 8081.
+  `chiron-gate` on `0.0.0.0:8080` (the public URL). Both check the shared
+  key (`CHIRON_AUTH_TOKEN`, `Authorization: Bearer` only, never in the
+  URL) on everything but `/ping` and an installer's files; the gate's
+  check means a book server without its key is still closed. Its state
+  under `/home/sprite/chiron/state` is Matt's real learner record. Never
+  point a test or a script at 8080 or 8081.
 - A throwaway server for experiments: from `server-go`,
   `CHIRON_DRIVE=1 CHIRON_TRANSCRIBE=stub go run ./cmd/chiron-server -addr :8084 -config <a copy of config.yaml with its own state dirs>`.
   Drive mode grades mechanically, serves cached chapters and stubs

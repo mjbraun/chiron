@@ -33,28 +33,29 @@ func TestFollowsCalibration(t *testing.T) {
 	}
 }
 
-// The e-ink client's Image elements cannot send headers; the token rides as
-// a query parameter there. Both forms must authenticate, and a wrong token
-// in either form must not.
-func TestQueryParamToken(t *testing.T) {
+// The key travels only in the Authorization header. A key in the URL lands
+// in every proxy's log on the way, so the query form is refused even when
+// the key is right.
+func TestKeyInTheURLIsRefused(t *testing.T) {
 	s := newServer(t, "sekrit")
-	r := httptest.NewRequest("GET", "/state?token=sekrit", nil)
-	w := httptest.NewRecorder()
-	s.Handler().ServeHTTP(w, r)
-	if w.Code != 200 {
-		t.Fatalf("query token rejected: %d", w.Code)
-	}
-	r = httptest.NewRequest("GET", "/state?token=wrong", nil)
-	w = httptest.NewRecorder()
-	s.Handler().ServeHTTP(w, r)
-	if w.Code != 401 {
-		t.Fatalf("wrong query token accepted: %d", w.Code)
-	}
-	r = httptest.NewRequest("GET", "/state", nil)
-	w = httptest.NewRecorder()
-	s.Handler().ServeHTTP(w, r)
-	if w.Code != 401 {
-		t.Fatalf("missing token accepted: %d", w.Code)
+	for _, c := range []struct {
+		path, header string
+		want         int
+	}{
+		{"/state", "Bearer sekrit", 200},
+		{"/state?token=sekrit", "", 401},
+		{"/state?token=wrong", "", 401},
+		{"/state", "", 401},
+	} {
+		r := httptest.NewRequest("GET", c.path, nil)
+		if c.header != "" {
+			r.Header.Set("Authorization", c.header)
+		}
+		w := httptest.NewRecorder()
+		s.Handler().ServeHTTP(w, r)
+		if w.Code != c.want {
+			t.Errorf("%s %q: got %d want %d", c.path, c.header, w.Code, c.want)
+		}
 	}
 }
 

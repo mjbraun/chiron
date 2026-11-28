@@ -7,10 +7,9 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 
-	"github.com/mjbraun/chiron/server/devagent"
+	"github.com/mjbraun/chiron/server/auth"
 )
 
 // App builds the build Mac made (SPRITE-DEV-PLAN.md phases E, F and H):
@@ -29,12 +28,6 @@ func buildsRoot(cfg *Config, root string) string {
 	return filepath.Join(filepath.Dir(root), "builds")
 }
 
-var buildToken = regexp.MustCompile(`^[0-9a-f]{64}$`)
-
-// An installer's file at a token: the manifest, the IPA and the Mac zip,
-// the last two named for the scheme by the build.
-var installerFile = regexp.MustCompile(`^(manifest\.plist|[A-Za-z0-9_-]+\.ipa|[A-Za-z0-9_-]+-mac\.zip)$`)
-
 func installerType(file string) string {
 	switch {
 	case strings.HasSuffix(file, ".plist"):
@@ -44,18 +37,6 @@ func installerType(file string) string {
 	default:
 		return "application/octet-stream"
 	}
-}
-
-// buildFileOpen says whether a path is one of the installer's files at a
-// project's token, or the install page there: those, and only those, are
-// served without the key.
-func buildFileOpen(path string) bool {
-	if !strings.HasPrefix(path, "/builds/") {
-		return false
-	}
-	parts := strings.Split(strings.TrimPrefix(path, "/builds/"), "/")
-	return len(parts) == 3 && devagent.ValidProjectName(parts[0]) && buildToken.MatchString(parts[1]) &&
-		(installerFile.MatchString(parts[2]) || parts[2] == "install")
 }
 
 type buildInfo struct {
@@ -98,7 +79,7 @@ func (s *Server) handleBuildLatest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var b buildInfo
-	if err := json.Unmarshal(data, &b); err != nil || !buildToken.MatchString(b.Token) {
+	if err := json.Unmarshal(data, &b); err != nil || !auth.BuildToken.MatchString(b.Token) {
 		writeError(w, http.StatusInternalServerError, "the latest build is not readable")
 		return
 	}
@@ -132,7 +113,7 @@ func (s *Server) handleBuildInstallPage(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	token := r.PathValue("token")
-	if !buildToken.MatchString(token) {
+	if !auth.BuildToken.MatchString(token) {
 		writeError(w, http.StatusNotFound, "not a build")
 		return
 	}
@@ -182,7 +163,7 @@ func (s *Server) handleBuildFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	token, file := r.PathValue("token"), r.PathValue("file")
-	if !buildToken.MatchString(token) || !installerFile.MatchString(file) {
+	if !auth.BuildToken.MatchString(token) || !auth.InstallerFile.MatchString(file) {
 		writeError(w, http.StatusNotFound, "not a build file")
 		return
 	}

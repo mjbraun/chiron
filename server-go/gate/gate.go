@@ -1,7 +1,7 @@
 // Package gate is the front door on the sprite's one public port. It owns
 // :8080, tunnels SSH over a WebSocket at /ssh, hands /mcp and the OAuth
 // routes to the MCP server, and reverse-proxies every other request to
-// the book server. It carries no book logic, so a bad book deploy never
+// the book server, each with the shared key. It carries no book logic, so a bad book deploy never
 // takes the way in down with it, and it changes rarely.
 package gate
 
@@ -52,7 +52,7 @@ func Handler(cfg Config) http.Handler {
 	})
 	proxy := httputil.NewSingleHostReverseProxy(cfg.Upstream)
 	proxy.ErrorLog = log.Default()
-	mux.Handle("/", proxy)
+	mux.Handle("/", keyed(cfg.Key, proxy))
 	if cfg.MCP != nil {
 		mcp := httputil.NewSingleHostReverseProxy(cfg.MCP)
 		mcp.ErrorLog = log.Default()
@@ -65,6 +65,21 @@ func Handler(cfg Config) http.Handler {
 		}
 	}
 	return mux
+}
+
+// keyed lets a request through to the book only with the shared key, by
+// the book's own rule, so the book is closed here even if its own copy of
+// the key is ever missing. The answer has the book's shape.
+func keyed(key string, h http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !auth.Open(r.URL.Path) && !auth.Authorized(r, key) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusUnauthorized)
+			io.WriteString(w, `{"detail":"unauthorized"}`+"\n")
+			return
+		}
+		h.ServeHTTP(w, r)
+	})
 }
 
 // logged writes what was asked and what was answered, once the answer is

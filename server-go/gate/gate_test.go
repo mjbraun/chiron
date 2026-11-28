@@ -55,14 +55,19 @@ func wsURL(srv *httptest.Server, path string) string {
 
 func TestSSHRefusesWithoutKey(t *testing.T) {
 	srv := newGate(t, "http://127.0.0.1:1")
-	for _, auth := range []string{"", "Bearer wrong"} {
+	// The key in the URL is refused too: it would land in the proxy's log.
+	for _, auth := range []string{"", "Bearer wrong", "?token=k1"} {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		opts := &websocket.DialOptions{HTTPHeader: http.Header{}}
-		if auth != "" {
+		u := wsURL(srv, "/ssh")
+		switch {
+		case strings.HasPrefix(auth, "?"):
+			u += auth
+		case auth != "":
 			opts.HTTPHeader.Set("Authorization", auth)
 		}
-		_, resp, err := websocket.Dial(ctx, wsURL(srv, "/ssh"), opts)
+		_, resp, err := websocket.Dial(ctx, u, opts)
 		if err == nil {
 			t.Fatalf("auth %q: dial succeeded", auth)
 		}
@@ -74,19 +79,13 @@ func TestSSHRefusesWithoutKey(t *testing.T) {
 
 func TestSSHPipesBytesToTarget(t *testing.T) {
 	srv := newGate(t, "http://127.0.0.1:1")
-	for _, way := range []string{"header", "query"} {
+	{
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		u := wsURL(srv, "/ssh")
-		opts := &websocket.DialOptions{HTTPHeader: http.Header{}}
-		if way == "header" {
-			opts.HTTPHeader.Set("Authorization", "Bearer k1")
-		} else {
-			u += "?token=k1"
-		}
-		c, _, err := websocket.Dial(ctx, u, opts)
+		opts := &websocket.DialOptions{HTTPHeader: http.Header{"Authorization": {"Bearer k1"}}}
+		c, _, err := websocket.Dial(ctx, wsURL(srv, "/ssh"), opts)
 		if err != nil {
-			t.Fatalf("%s: dial: %v", way, err)
+			t.Fatalf("dial: %v", err)
 		}
 		conn := websocket.NetConn(ctx, c, websocket.MessageBinary)
 		// Two writes, so framing on the way through is exercised.
@@ -100,7 +99,7 @@ func TestSSHPipesBytesToTarget(t *testing.T) {
 		for _, want := range []string{"SSH-2.0-test\r\n", "more\n"} {
 			got, err := r.ReadString('\n')
 			if err != nil || got != want {
-				t.Fatalf("%s: got %q, %v; want %q", way, got, err, want)
+				t.Fatalf("got %q, %v; want %q", got, err, want)
 			}
 		}
 		conn.Close()
@@ -126,7 +125,7 @@ func TestSSHClosesWhenTargetCloses(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	c, _, err := websocket.Dial(ctx, wsURL(srv, "/ssh?token=k1"), nil)
+	c, _, err := websocket.Dial(ctx, wsURL(srv, "/ssh"), &websocket.DialOptions{HTTPHeader: http.Header{"Authorization": {"Bearer k1"}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -150,7 +149,7 @@ func TestOtherPathsProxyToUpstream(t *testing.T) {
 	srv := newGate(t, up.URL)
 
 	req, _ := http.NewRequest("GET", srv.URL+"/subjects?x=1", nil)
-	req.Header.Set("Authorization", "Bearer whatever")
+	req.Header.Set("Authorization", "Bearer k1")
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatal(err)
@@ -159,7 +158,7 @@ func TestOtherPathsProxyToUpstream(t *testing.T) {
 	if resp.StatusCode != http.StatusTeapot || string(body) != `{"ok":true}` {
 		t.Fatalf("got %d %q", resp.StatusCode, body)
 	}
-	if gotPath != "/subjects?x=1" || gotAuth != "Bearer whatever" {
+	if gotPath != "/subjects?x=1" || gotAuth != "Bearer k1" {
 		t.Fatalf("upstream saw %q %q", gotPath, gotAuth)
 	}
 	if resp.Header.Get("Content-Type") != "application/json" {
@@ -191,6 +190,21 @@ func TestSSHWithoutUpgradeIsRejected(t *testing.T) {
 
 // The MCP server and its authorization server answer under /mcp, /oauth
 // and /.well-known; the book keeps everything else.
+// getWithKey fetches a URL as a client with the shared key does; the gate
+// lets the MCP routes through to their own server's check regardless.
+func getWithKey(t *testing.T, u string) []byte {
+	t.Helper()
+	req, _ := http.NewRequest("GET", u, nil)
+	req.Header.Set("Authorization", "Bearer k1")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(resp.Body)
+	return b
+}
+
 func TestMCPRoutesGoToTheMCPServer(t *testing.T) {
 	book := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "book "+r.URL.Path) }))
 	t.Cleanup(book.Close)
@@ -210,12 +224,7 @@ func TestMCPRoutesGoToTheMCPServer(t *testing.T) {
 		"/.well-known/oauth-authorization-server":   "mcp /.well-known/oauth-authorization-server " + gateHost,
 		"/.well-known/oauth-protected-resource/mcp": "mcp /.well-known/oauth-protected-resource/mcp " + gateHost,
 	} {
-		resp, err := http.Get(srv.URL + path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		b, _ := io.ReadAll(resp.Body)
-		resp.Body.Close()
+		b := getWithKey(t, srv.URL+path)
 		if string(b) != want {
 			t.Errorf("%s: got %q, want %q", path, b, want)
 		}
@@ -225,12 +234,7 @@ func TestMCPRoutesGoToTheMCPServer(t *testing.T) {
 	// before there was one.
 	plain := httptest.NewServer(Handler(Config{Key: "k1", Upstream: bookURL, SSHAddr: echoListener(t)}))
 	t.Cleanup(plain.Close)
-	resp, err := http.Get(plain.URL + "/mcp")
-	if err != nil {
-		t.Fatal(err)
-	}
-	b, _ := io.ReadAll(resp.Body)
-	resp.Body.Close()
+	b := getWithKey(t, plain.URL+"/mcp")
 	if string(b) != "book /mcp" {
 		t.Errorf("without an MCP server: %q", b)
 	}
@@ -267,5 +271,53 @@ func TestMCPRequestsAreLogged(t *testing.T) {
 	}
 	if strings.Contains(logged.String(), "/ping") {
 		t.Errorf("the book's requests are logged:\n%s", logged.String())
+	}
+}
+
+func TestBookNeedsTheKey(t *testing.T) {
+	var gotPath string
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.Path
+		w.WriteHeader(http.StatusTeapot)
+	}))
+	defer up.Close()
+	srv := newGate(t, up.URL)
+	token := strings.Repeat("ab", 32)
+
+	cases := []struct {
+		name, path, auth string
+		want             int
+	}{
+		{"no key", "/subjects", "", http.StatusUnauthorized},
+		{"wrong key", "/subjects", "Bearer k2", http.StatusUnauthorized},
+		{"key in the URL", "/subjects?token=k1", "", http.StatusUnauthorized},
+		{"the key", "/subjects", "Bearer k1", http.StatusTeapot},
+		{"ping is open", "/ping", "", http.StatusTeapot},
+		{"an installer's file is open", "/builds/chiron/" + token + "/manifest.plist", "", http.StatusTeapot},
+		{"the install page is open", "/builds/stylish/" + token + "/install", "", http.StatusTeapot},
+		{"the rest of builds is not", "/builds/chiron/latest", "", http.StatusUnauthorized},
+	}
+	for _, c := range cases {
+		gotPath = ""
+		req, _ := http.NewRequest("GET", srv.URL+c.path, nil)
+		if c.auth != "" {
+			req.Header.Set("Authorization", c.auth)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if resp.StatusCode != c.want {
+			t.Errorf("%s: got %d %q want %d", c.name, resp.StatusCode, body, c.want)
+		}
+		// A refused request never reaches the book.
+		if c.want == http.StatusUnauthorized && gotPath != "" {
+			t.Errorf("%s: upstream saw %q", c.name, gotPath)
+		}
+		if c.want == http.StatusUnauthorized && !strings.Contains(string(body), "unauthorized") {
+			t.Errorf("%s: body %q", c.name, body)
+		}
 	}
 }

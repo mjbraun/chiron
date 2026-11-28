@@ -550,7 +550,14 @@ same standing as the Claude Code session Matt already runs on the box.
 - The bearer key gates the book, the tunnel, key enrolment and the agent
   channel. Keep it long, keep it in the Keychain, rotate it when the sprite
   is exposed to anything new. The tunnel alone is not a shell: `sshd` still
-  demands a key.
+  demands a key. The gate checks it in front of the book by the book's own
+  rule (`auth.Open` names what is served without it: `/ping` and an
+  installer's files at a build's token), so a book server that lost its
+  key is still closed at the gate; the MCP routes pass through to their
+  own OAuth check. The key travels only in the `Authorization` header: a
+  `?token=` in the URL is refused, since it would land in every proxy's
+  log on the way (the retired Paper Pro client under `rmpp/` was the one
+  client that needed it).
 - The sprite holds two secrets after Phase B: the Anthropic OAuth token and
   the repo-scoped PAT. A full shell on the box can read both; the PAT is
   the smaller of the two.
