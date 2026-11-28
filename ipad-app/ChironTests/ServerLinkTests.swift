@@ -1,40 +1,20 @@
+import DevRequests
 import XCTest
 @testable import Chiron
 
 /// A server's setup travels to another device as a chiron://server URL,
-/// in a QR code: the name, the address and the shared key, and nothing
-/// the other device has to type.
+/// in a QR code: the name, the address and an invite to trade for the
+/// device's own key, and nothing the other device has to type. The link
+/// itself is the shared package's and is tested there.
 @MainActor
 final class ServerLinkTests: XCTestCase {
-    func testALinkRoundTripsThroughItsURL() throws {
-        let link = ServerLink(name: "sprite", url: "https://chiron.example", key: "a key/with spaces+signs")
-        let back = try XCTUnwrap(ServerLink(link.asURL))
-        XCTAssertEqual(back, link)
+    func testALinkIsChironsOwnScheme() throws {
+        let link = SetupLink(name: "sprite", url: "https://chiron.example", invite: "c0de")
         XCTAssertEqual(link.asURL.scheme, "chiron")
-        XCTAssertEqual(link.asURL.host, "server")
-    }
-
-    func testALinkWithoutAKeyOrNameStillCarriesTheAddress() throws {
-        let link = ServerLink(name: "", url: "http://192.168.2.1:8080", key: nil)
-        let back = try XCTUnwrap(ServerLink(link.asURL))
-        XCTAssertEqual(back.url, "http://192.168.2.1:8080")
-        XCTAssertNil(back.key)
-        XCTAssertEqual(back.name, "")
-    }
-
-    func testOtherURLsAreNotLinks() {
-        XCTAssertNil(ServerLink(URL(string: "chiron://capture/abc")!))
-        XCTAssertNil(ServerLink(URL(string: "chiron://server?name=x")!), "no address")
-        XCTAssertNil(ServerLink(URL(string: "https://example.com/server?url=x")!), "wrong scheme")
-    }
-
-    /// A Mac has no camera to scan with; the link comes over as text,
-    /// pasted from the other device's clipboard.
-    func testAPastedLinkIsReadWithItsWhitespaceForgiven() throws {
-        let link = ServerLink(name: "sprite", url: "https://chiron.example", key: "k1")
-        XCTAssertEqual(ServerLink(pasted: "  \(link.asURL.absoluteString)\n"), link)
-        XCTAssertNil(ServerLink(pasted: "https://chiron.example"), "an address alone is typed in, not pasted as a link")
-        XCTAssertNil(ServerLink(pasted: ""))
+        XCTAssertEqual(try XCTUnwrap(SetupLink(chiron: link.asURL)), link)
+        XCTAssertEqual(SetupLink(chironPasted: "  \(link.asURL.absoluteString)\n"), link)
+        XCTAssertNil(SetupLink(chiron: URL(string: "chiron://capture/abc")!))
+        XCTAssertNil(SetupLink(chiron: URL(string: "stylish://server?url=https://chiron.example&invite=c0de")!), "another app's link")
     }
 
     private func store() -> ServerStore {
@@ -44,24 +24,25 @@ final class ServerLinkTests: XCTestCase {
         return ServerStore(defaults: defaults)
     }
 
-    func testAdoptingALinkAddsAndSelectsTheServer() {
+    func testAdoptingALinkAddsAndSelectsTheServerAndHoldsNothingForItYet() {
         let store = store()
-        let s = store.adopt(ServerLink(name: "sprite", url: "https://chiron.example", key: "k1"))
+        let s = store.adopt(SetupLink(name: "sprite", url: "https://chiron.example", invite: "c0de"))
         XCTAssertEqual(store.servers.map(\.url), ["https://chiron.example"])
         XCTAssertEqual(store.selectedID, s.id)
         XCTAssertEqual(s.name, "sprite")
-        XCTAssertEqual(Credentials.token(for: s.id), "k1")
+        XCTAssertNil(Credentials.token(for: s.id), "the invite is traded with the server, not kept")
         store.delete(s)
     }
 
     func testAdoptingTheSameAddressAgainUpdatesRatherThanDuplicates() {
         let store = store()
-        let first = store.adopt(ServerLink(name: "sprite", url: "https://chiron.example", key: "k1"))
-        let again = store.adopt(ServerLink(name: "", url: "https://chiron.example", key: "k2"))
+        let first = store.adopt(SetupLink(name: "sprite", url: "https://chiron.example"))
+        Credentials.setToken("dev_mine", for: first.id)
+        let again = store.adopt(SetupLink(name: "", url: "https://chiron.example", invite: "c0de"))
         XCTAssertEqual(again.id, first.id)
         XCTAssertEqual(store.servers.count, 1)
         XCTAssertEqual(store.servers.first?.name, "sprite", "an unnamed link keeps the name it had")
-        XCTAssertEqual(Credentials.token(for: first.id), "k2")
+        XCTAssertEqual(Credentials.token(for: first.id), "dev_mine", "what the device holds stays until the invite is traded")
         store.delete(first)
     }
 

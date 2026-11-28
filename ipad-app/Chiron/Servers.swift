@@ -1,6 +1,7 @@
+import DevRequests
 import Foundation
 
-/// A saved server. The key lives in the Keychain under the id, never here -
+/// A saved server. What lets this device in lives in the Keychain under the id, never here -
 /// this struct is written to UserDefaults, which is a plist in the app
 /// container and ends up in backups.
 struct SavedServer: Identifiable, Codable, Equatable {
@@ -124,15 +125,17 @@ final class ServerStore: ObservableObject {
 
     /// A server set up from another device's code: added and selected, or,
     /// when its address is already here, brought up to date and selected.
+    /// What the device holds for the server is not touched: the link
+    /// carries an invite to trade, never a credential.
     @discardableResult
-    func adopt(_ link: ServerLink) -> SavedServer {
-        let url = link.url.trimmingCharacters(in: .whitespaces)
+    func adopt(_ link: SetupLink) -> SavedServer {
+        let url = link.address.trimmingCharacters(in: .whitespaces)
         if let existing = servers.first(where: { $0.url == url }) {
             let name = link.name.trimmingCharacters(in: .whitespaces)
-            update(existing, name: name.isEmpty ? existing.name : name, url: url, key: link.key)
+            update(existing, name: name.isEmpty ? existing.name : name, url: url, key: Credentials.token(for: existing.id))
             select(existing)
             return existing
         }
-        return add(name: link.name, url: url, key: link.key)
+        return add(name: link.name, url: url, key: nil)
     }
 }

@@ -77,10 +77,10 @@ enum AppCommands {
             return ["png_b64": try screenshot().base64EncodedString()]
         case "server":
             guard let url = args["url"] as? String else { throw Failure.badArguments("server needs url") }
-            await library.adopt(ServerLink(name: args["name"] as? String ?? "", url: url, key: args["key"] as? String))
+            await library.addServer(name: args["name"] as? String ?? "", url: url, key: args["key"] as? String)
         case "server/url":
             // What the Camera app hands over: a chiron://server link.
-            guard let raw = args["url"] as? String, let url = URL(string: raw), let link = ServerLink(url) else {
+            guard let raw = args["url"] as? String, let url = URL(string: raw), let link = SetupLink(chiron: url) else {
                 throw Failure.badArguments("server/url needs a chiron://server?url=... link")
             }
             await library.adopt(link)

@@ -9,10 +9,16 @@ is the subject `ai`, `corpus-v2/` is `data`), and an iPad app
 You are on the machine that serves the book. Facts that matter:
 
 - The live server is `chiron-server` on `127.0.0.1:8081`, behind
-  `chiron-gate` on `0.0.0.0:8080` (the public URL). Both check the shared
-  key (`CHIRON_AUTH_TOKEN`, `Authorization: Bearer` only, never in the
-  URL) on everything but `/ping` and an installer's files; the gate's
-  check means a book server without its key is still closed. Its state
+  `chiron-gate` on `0.0.0.0:8080` (the public URL). Both check who is
+  asking (`Authorization: Bearer` only, never in the URL) on everything
+  but `/ping`, `/auth/enrol` and an installer's files: the root key
+  (`CHIRON_AUTH_TOKEN`, on the sprite and with the shell tools only) or
+  a device's own token, which reaches what its scopes do (`owner`:
+  everything; `<project>:request`: that project's change requests and
+  builds). Devices are in `state/auth/devices.json`; `chiron invite`,
+  `chiron devices` and `chiron revoke` manage them (SPRITE-DEV-PLAN.md
+  phase J). The gate's check means a book server without its key is
+  still closed. Its state
   under `/home/sprite/chiron/state` is Matt's real learner record. Never
   point a test or a script at 8080 or 8081.
 - A throwaway server for experiments: from `server-go`,
@@ -31,8 +37,8 @@ You are on the machine that serves the book. Facts that matter:
   (SPRITE-DEV-PLAN.md phase I): its own OAuth authorization server
   (`/oauth/*`, `/.well-known/*`), tokens under `state/mcp/`, tool packs
   in `server-go/personal` that call the book server on 8081 with the
-  server's key. A new client's code is approved from the Chiron app with
-  the gate's key (`POST /oauth/approvals`); `GET /oauth/grants` lists
+  server's key. A new client's code is approved from an owner's device
+  (`POST /oauth/approvals`); `GET /oauth/grants` lists
   what is granted and `DELETE /oauth/grants/{id}` takes it back. Each
   call renews a ten-minute hold on the sprite (runtime task `mcp`), since
   a paused sprite answers Claude's handshake too late; its log has one

@@ -111,6 +111,15 @@ final class Library: ObservableObject {
                                      baseURL: { [unowned self] in self.sync.baseURL },
                                      context: requestContext, notices: notices)
 
+    /// This device's standing with the selected server: a token of its
+    /// own, traded for an invite or for the server's key it once held,
+    /// and, for an owner, the devices let in beside it.
+    lazy var access = SpriteAccess(
+        app: "chiron", deviceName: { DeviceKeySection.deviceName },
+        baseURL: { [unowned self] in self.sync.baseURL },
+        credential: { [unowned self] in self.sync.serverID.flatMap(Credentials.token(for:)) ?? "" },
+        keep: { [unowned self] in if let id = self.sync.serverID { Credentials.setToken($0, for: id) } })
+
     /// Where the reader was when they asked: the harness's state and a
     /// picture of the screen, in a build that has the harness.
     private var requestContext: RequestContext {
@@ -456,15 +465,36 @@ final class Library: ObservableObject {
         await refresh()
     }
 
-    /// A server from another device's code: saved, selected, probed, and
-    /// this device's ssh key enrolled when the link carries the shared key,
-    /// as the settings sheet does on save.
-    func adopt(_ link: ServerLink) async {
+    /// A server from another device's code: saved, selected, the link's
+    /// invite traded for this device's own token, probed, and this
+    /// device's ssh key enrolled, as the settings sheet does on save.
+    func adopt(_ link: SetupLink) async {
         let server = sync.servers.adopt(link)
         sync.baseURL = server.url
+        if !link.invite.isEmpty {
+            _ = await access.enrol(code: link.invite, at: server.url)
+        }
+        await settle()
+    }
+
+    /// A server typed in, or named by the harness, with the server's own
+    /// key when it has one: the key is traded for this device's token.
+    func addServer(name: String, url: String, key: String?) async {
+        let server = sync.servers.adopt(SetupLink(name: name, url: url))
+        if let key, !key.isEmpty { Credentials.setToken(key, for: server.id) }
+        sync.baseURL = server.url
+        await settle()
+    }
+
+    /// After the selected server or what this device holds for it changed:
+    /// a server's own key still held is traded for a token, the server is
+    /// probed and read, and an owner's device puts its ssh key there.
+    func settle() async {
+        await access.tradeRootKey()
         await sync.probe()
         await refresh()
-        if link.key != nil {
+        await access.refresh()
+        if access.me?.owner == true {
             _ = try? await sync.enrolDeviceKey(name: DeviceKeySection.deviceName)
         }
     }
@@ -487,6 +517,7 @@ final class Library: ObservableObject {
     /// At launch the app lands on the shelf; the book last open, on
     /// whichever client, is the card marked "Open now".
     func launch() async {
+        await access.tradeRootKey()
         await refresh()
         // A request left with the agent last time is watched again.
         await changes.refresh()

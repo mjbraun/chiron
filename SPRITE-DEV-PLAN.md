@@ -532,7 +532,84 @@ each app has to bring its data within reach of its pack.
   becomes a request on the sprite, with nothing new installed on any
   device.
 
-**Security, phases E to I.** The sprite gains two secrets: its Tailscale
+**Phase J: each device is let in on its own.** Built 2026-11-28, not
+yet deployed. Until now one shared key (`CHIRON_AUTH_TOKEN`) was the
+whole of who is let in: every device of both apps held it, a setup QR
+carried it, and it opened everything, the tunnel and ssh key enrolment
+included. Stylish is a household's app, and a member who is not Matt
+was one QR code away from a shell on this sprite. Now:
+
+```mermaid
+flowchart LR
+  O["Owner's device"] -- "POST /auth/invites" --> S["Sprite"]
+  S -- "code, good once, 15 min" --> O
+  O -- "QR or link: url + invite" --> N["New device"]
+  N -- "POST /auth/enrol (the code)" --> S
+  S -- "the device's own token" --> N
+```
+
+- **The root key** is `CHIRON_AUTH_TOKEN` still, and stays on the
+  sprite and with the tools run from a shell (`chiron`, `chiron-dev`,
+  `chiron-app`, the MCP server's calls to the book), read from
+  1Password or the service environment. No app keeps it and no link
+  carries it.
+- **A device's token** (`dev_` and 32 random bytes) is issued for one
+  user with scopes, kept in the device's this-device-only keychain,
+  and sent as the bearer where the key was. The sprite keeps its
+  SHA-256 only, in `state/auth/devices.json` (0600), which the book
+  server writes and the gate and the MCP server read at each request
+  (`server-go/auth`: `Store`, `Guard`, `Principal`).
+- **Scopes.** `owner` reaches everything the root key does.
+  `<project>:request` reaches that project's change requests (file,
+  list, read, answer) and its latest build, and nothing else: not the
+  book, not `/ssh`, not `/agent/*`, not the approvals or the grants,
+  not another project. The rule is a list of what a member may reach
+  (`Principal.Allows`), so a route added later is closed to members
+  until it is named there. Both the gate and the book server apply it.
+- **A member's requests are their own.** A request records the user
+  and device that filed it; a member lists, reads and answers only
+  their user's, an owner all. Matt's decision: a member's request goes
+  to the agent directly, as his own do, with no approval step. That is
+  the one power a member holds worth naming: the words of a request
+  are a prompt to an agent with the standing of a shell on this box.
+- **Invites.** `POST /auth/invites` (an owner) gives a code good once
+  and for 15 minutes; `POST /auth/enrol` (open: the code is the
+  credential) trades it for a token. The setup QR and link are
+  `<app>://server?url=&invite=`. `chiron invite [-user U] [-member
+  PROJECT] [-url PUBLIC]` makes one from a shell with the root key,
+  which is how the first device, or the next after every device is
+  lost, gets in.
+- **Devices already set up** hold the root key. On coming to the front
+  an app that holds something that is not a device token trades it
+  (`POST /auth/devices`, root key only) for an owner's token and keeps
+  only that (Matt's decision: no re-enrolment by hand). The root key
+  works until it is rotated, so the migration ends with a rotation:
+  once every device shows under "Devices let in",
+  `scripts/sprite-set-auth.sh` with a new key, then `make deploy-gate`
+  and `make deploy-mcp`, and the new key into 1Password for the CLIs.
+- **Seeing and revoking.** `GET /auth/devices`, `DELETE
+  /auth/devices/{id}` (an owner), `chiron devices`, `chiron revoke`,
+  and "Devices let in" in both apps' settings (`DevicesSection` in the
+  `DevRequests` package). `DELETE /auth/me` is a device giving its own
+  token up, when the sprite is taken off it.
+- **In the apps.** `SpriteAccess` and `SetupLink` in the `DevRequests`
+  package are the one client both apps use. Stylish has no key field:
+  a device is set up from a code, and an owner's device asks whose
+  device the code is for (the owner's, or a named member's). Chiron
+  keeps a "Server key" field for the first device and for a dev
+  server; what is typed there is traded at once.
+- **Deploy**, in this order, from tmux on the sprite: `make deploy`
+  (the book server issues and checks tokens), `make deploy-gate` (the
+  gate reads `state/auth` by its `-auth` default), `make deploy-mcp`
+  (now passes `-auth`). Until the gate is deployed a device token is
+  refused at the door, so the apps go out after all three.
+- **Not done.** A token is a bearer secret: a stolen one works until
+  revoked. Signing each request with a Secure Enclave key would close
+  that; it was weighed and left (every client, both share extensions,
+  the tunnel and the Go tools would carry signing code). Devices do
+  not record when they were last seen.
+
+**Security, phases E to J.** The sprite gains two secrets: its Tailscale
 node identity and the MacBook key, and the MacBook key opens only the
 runner's three verbs, each on a project the runner knows. The tailnet ACL is the second wall. A compromise of
 the sprite through port 8080 (the bearer key) yields: the book, the
@@ -547,9 +624,10 @@ same standing as the Claude Code session Matt already runs on the box.
 
 ## 4. Security notes
 
-- The bearer key gates the book, the tunnel, key enrolment and the agent
-  channel. Keep it long, keep it in the Keychain, rotate it when the sprite
-  is exposed to anything new. The tunnel alone is not a shell: `sshd` still
+- The root key, and an owner's device token, gate the book, the tunnel,
+  key enrolment and the agent channel (phase J). Keep the root key long,
+  keep it off the devices, rotate it when the sprite is exposed to
+  anything new; a device's token is taken back alone. The tunnel alone is not a shell: `sshd` still
   demands a key. The gate checks it in front of the book by the book's own
   rule (`auth.Open` names what is served without it: `/ping` and an
   installer's files at a build's token), so a book server that lost its

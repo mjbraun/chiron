@@ -56,7 +56,7 @@ struct ChironApp: App {
                     #endif
                     if let id = CaptureInbox.captureID(in: url) {
                         library.receiveCapture(id: id)
-                    } else if let link = ServerLink(url) {
+                    } else if let link = SetupLink(chiron: url) {
                         Task { await library.adopt(link) }
                     }
                 }
@@ -547,7 +547,7 @@ struct ConnectionSettings: View {
                 } header: {
                     Text("Servers")
                 } footer: {
-                    Text("Swipe a server to delete it. The shared key is only needed for a server on the open internet.")
+                    Text("Swipe a server to delete it. A server on the open internet lets this device in with a key of the device's own.")
                 }
 
                 Section {
@@ -563,6 +563,9 @@ struct ConnectionSettings: View {
                     }
                     .disabled(store.selected == nil)
                 }
+
+                // Every device the server lets in, on an owner's device.
+                DevicesSection(access: library.access)
 
                 DeviceKeySection(sync: library.sync)
 
@@ -586,9 +589,11 @@ struct ConnectionSettings: View {
         }
         .sheet(isPresented: $addingNew) {
             ServerEditor(store: store, server: nil) { Task { await refresh() } }
+                .environmentObject(library)
         }
         .sheet(item: $editing) { server in
             ServerEditor(store: store, server: server) { Task { await refresh() } }
+                .environmentObject(library)
         }
         .sheet(isPresented: $settingUp) {
             DeviceSetupView()
@@ -598,13 +603,9 @@ struct ConnectionSettings: View {
 
     private func refresh() async {
         if let s = store.selected { library.sync.baseURL = s.url }
-        await library.sync.probe()
-        await library.refresh()
-        // Saving a server with a shared key is the moment to enrol this
-        // device's ssh key: the key proves the right to.
-        if let id = library.sync.serverID, Credentials.token(for: id) != nil {
-            _ = try? await library.sync.enrolDeviceKey(name: DeviceKeySection.deviceName)
-        }
+        // A server saved with its own key is the moment to trade the key
+        // for this device's token, and to enrol an owner's ssh key.
+        await library.settle()
     }
 }
 
@@ -653,7 +654,7 @@ struct DeviceKeySection: View {
         } header: {
             Text("Shell access")
         } footer: {
-            Text("The shell signs in with a key made on this iPad. Enrolling it needs the server's shared key; swipe a key to revoke it.")
+            Text("The shell signs in with a key made on this iPad. Only an owner's device enrolls one; swipe a key to revoke it.")
         }
         .task(id: sync.serverID) { await load() }
     }
@@ -750,6 +751,7 @@ struct ShellButton: View {
 /// Add or edit one server.
 struct ServerEditor: View {
     @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject var library: Library
     @ObservedObject var store: ServerStore
     let server: SavedServer?
     let onSave: () -> Void
@@ -757,7 +759,7 @@ struct ServerEditor: View {
     @State private var name = ""
     @State private var url = ""
     @State private var key = ""
-    /// Typing a shared key on a tablet keyboard without being able to see it is
+    /// Typing a server's key on a tablet keyboard without being able to see it is
     /// how you end up debugging a 401 that was a transposed character.
     @State private var revealKey = false
     @State private var scanning = false
@@ -775,11 +777,7 @@ struct ServerEditor: View {
                             }
                         }
                         Button {
-                            if let link = ServerLink(pasted: UIPasteboard.general.string ?? "") {
-                                name = link.name
-                                url = link.url
-                                key = link.key ?? ""
-                            }
+                            if let link = SetupLink(chironPasted: UIPasteboard.general.string ?? "") { take(link) }
                         } label: {
                             Label("Paste a setup link", systemImage: "doc.on.clipboard")
                         }
@@ -818,9 +816,11 @@ struct ServerEditor: View {
                         .help(revealKey ? "Hide the key" : "Show the key")
                     }
                 } header: {
-                    Text("Shared key")
+                    Text("Server key")
                 } footer: {
-                    Text("Only needed for a server reachable from the open internet.")
+                    Text(server == nil
+                         ? "The server's own key, for the first device only: this device trades it for a key of its own and forgets it. Every other device is set up from a code, with nothing typed."
+                         : "Leave blank to keep what this device holds for the server.")
                 }
             }
             .navigationTitle(server == nil ? "Add a server" : "Edit server")
@@ -831,7 +831,10 @@ struct ServerEditor: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
                         if let existing = server {
-                            store.update(existing, name: name, url: url, key: key)
+                            // What the device holds is its own token, not
+                            // shown; blank keeps it.
+                            store.update(existing, name: name, url: url,
+                                         key: key.isEmpty ? Credentials.token(for: existing.id) : key)
                         } else {
                             store.add(name: name, url: url, key: key)
                         }
@@ -845,17 +848,25 @@ struct ServerEditor: View {
                 if let s = server {
                     name = s.name
                     url = s.url
-                    key = Credentials.token(for: s.id) ?? ""
                 }
             }
             .sheet(isPresented: $scanning) {
                 CodeScanner { link in
-                    name = link.name
-                    url = link.url
-                    key = link.key ?? ""
                     scanning = false
+                    take(link)
                 }
             }
+        }
+    }
+}
+
+extension ServerEditor {
+    /// A setup link is the whole of a server's setup: its invite is
+    /// traded at once, since it is good only briefly, and the editor goes.
+    private func take(_ link: SetupLink) {
+        Task {
+            await library.adopt(link)
+            dismiss()
         }
     }
 }
