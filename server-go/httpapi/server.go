@@ -66,6 +66,9 @@ type Config struct {
 	VisionModel string        `yaml:"vision_model"`
 	Session     SessionConfig `yaml:"session"`
 	AuthToken   string        `yaml:"auth_token"`
+	// AuthDir holds the devices let in with tokens of their own; empty
+	// means <parent>/state/auth. The gate and the MCP server read it too.
+	AuthDir string `yaml:"auth_dir"`
 	// PrimersDir holds captured primers; empty means <parent>/state/primers.
 	PrimersDir string `yaml:"primers_dir"`
 	// ReadingsDir holds books the reader imported to read as they are;
@@ -191,6 +194,9 @@ type Server struct {
 	transcribe func(hint string, png []byte) (string, error)
 	chain      llm.Chain
 	token      string
+	// devices are the devices let in beside the root key (token); nil on
+	// a server run open.
+	devices *auth.Store
 	// authorizedKeys is sshd's file on the sprite; empty means device keys
 	// cannot be enrolled here.
 	authorizedKeys string
@@ -262,6 +268,7 @@ func New(cfg *Config, root string) (*Server, error) {
 		requestsDir:    requestsRoot(cfg, root),
 		requests:       map[string]*devreq.Store{},
 		token:          token,
+		devices:        devicesStore(cfg, root, token),
 		authorizedKeys: strings.TrimSpace(os.Getenv("CHIRON_AUTHORIZED_KEYS")),
 		hub:            agent.NewHub(),
 		rng:            rand.New(rand.NewSource(time.Now().UnixNano())),
@@ -579,6 +586,13 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /primer/{subject}", s.handlePrimerDelete)
 	mux.HandleFunc("DELETE /subjects/{subject}", s.handleSubjectDelete)
 	mux.HandleFunc("POST /primer/{subject}/extend", s.handlePrimerExtend)
+	mux.HandleFunc("POST /auth/enrol", s.handleDeviceEnrol)
+	mux.HandleFunc("POST /auth/devices", s.handleDeviceIssue)
+	mux.HandleFunc("GET /auth/devices", s.handleDeviceList)
+	mux.HandleFunc("DELETE /auth/devices/{id}", s.handleDeviceRevoke)
+	mux.HandleFunc("POST /auth/invites", s.handleInvite)
+	mux.HandleFunc("GET /auth/me", s.handleMe)
+	mux.HandleFunc("DELETE /auth/me", s.handleMeDelete)
 	mux.HandleFunc("POST /agent/pubkey", s.handleEnrolKey)
 	mux.HandleFunc("GET /agent/keys", s.handleListKeys)
 	mux.HandleFunc("POST /agent/keys/revoke", s.handleRevokeKey)
@@ -597,7 +611,8 @@ func (s *Server) Handler() http.Handler {
 	return s.requireToken(mux)
 }
 
-// requireToken guards everything auth.Open does not name.
+// requireToken guards everything auth.Open does not name: the root key
+// opens all of it, a device's token what its scopes reach.
 //
 // An empty token leaves the server open, which is correct on the flight LAN
 // where the only client is the iPad on a Mac-hosted network. It is not optional
@@ -605,11 +620,19 @@ func (s *Server) Handler() http.Handler {
 // model budget.
 func (s *Server) requireToken(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if s.token != "" && !auth.Open(r.URL.Path) && !auth.Authorized(r, s.token) {
-			writeJSON(w, http.StatusUnauthorized, map[string]string{"detail": "unauthorized"})
+		if s.token == "" {
+			next.ServeHTTP(w, r)
 			return
 		}
-		next.ServeHTTP(w, r)
+		who, code := auth.Guard{Key: s.token, Store: s.devices}.Check(r)
+		switch code {
+		case http.StatusUnauthorized:
+			writeJSON(w, code, map[string]string{"detail": "unauthorized"})
+		case http.StatusForbidden:
+			writeJSON(w, code, map[string]string{"detail": "this device is not let in here"})
+		default:
+			next.ServeHTTP(w, auth.WithPrincipal(r, who))
+		}
 	})
 }
 

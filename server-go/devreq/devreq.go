@@ -46,7 +46,11 @@ type Request struct {
 	ID string `json:"id"`
 	// ClientID is the id the app gave the request before the sprite took
 	// it; a request sent again under it is this one, not a second.
-	ClientID  string    `json:"client_id,omitempty"`
+	ClientID string `json:"client_id,omitempty"`
+	// User is who asked, and Device the device they asked from, as the
+	// sprite knows them; a user sees their own requests, an owner all.
+	User      string    `json:"user,omitempty"`
+	Device    string    `json:"device,omitempty"`
 	Text      string    `json:"text"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
@@ -118,13 +122,19 @@ func (s *Store) Create(text string, state json.RawMessage, screenshotPNG []byte)
 // until the sprite takes it and sends it again when the reply was lost,
 // and the second sending is the same request. An empty id is no id.
 func (s *Store) CreateOnce(clientID, text string, state json.RawMessage, screenshotPNG []byte) (*Request, error) {
+	return s.CreateBy("", "", clientID, text, state, screenshotPNG)
+}
+
+// CreateBy is CreateOnce for a user, from a device. A client id is one
+// user's: the same id from another user is another request.
+func (s *Store) CreateBy(user, device, clientID, text string, state json.RawMessage, screenshotPNG []byte) (*Request, error) {
 	if clientID != "" {
 		list, err := s.List()
 		if err != nil {
 			return nil, err
 		}
 		for _, r := range list {
-			if r.ClientID == clientID {
+			if r.ClientID == clientID && r.User == user {
 				return r, nil
 			}
 		}
@@ -139,6 +149,8 @@ func (s *Store) CreateOnce(clientID, text string, state json.RawMessage, screens
 	r := &Request{
 		ID:        fmt.Sprintf("req-%s-%s", now.Format("20060102-150405"), hex.EncodeToString(b[:])),
 		ClientID:  clientID,
+		User:      user,
+		Device:    device,
 		Text:      text,
 		CreatedAt: now, UpdatedAt: now,
 		Status: Queued,

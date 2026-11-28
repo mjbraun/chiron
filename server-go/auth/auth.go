@@ -21,14 +21,15 @@ func Authorized(r *http.Request, key string) bool {
 	return subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), []byte(expected)) == 1
 }
 
-// Open says whether a path is served without the key: /ping, and an
+// Open says whether a path is served without the key: /ping, a device
+// trading its invite at /auth/enrol (the invite is its credential), and an
 // installer's files and install page at a build's token. An iPad installs
 // from the manifest through iOS's own downloader, which cannot send the
 // bearer key, so those are open at the token, 32 random bytes nobody
 // lists; what is current, and everything else about a build, stays behind
 // the key.
 func Open(path string) bool {
-	if path == "/ping" {
+	if path == "/ping" || path == "/auth/enrol" {
 		return true
 	}
 	if !strings.HasPrefix(path, "/builds/") {

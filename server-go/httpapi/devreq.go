@@ -4,9 +4,11 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"path/filepath"
 
+	"github.com/mjbraun/chiron/server/auth"
 	"github.com/mjbraun/chiron/server/devreq"
 )
 
@@ -69,7 +71,12 @@ func (s *Server) handleRequestCreate(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	req, err := store.CreateOnce(in.ClientID, in.Text, in.State, png)
+	who := auth.PrincipalOf(r)
+	device := ""
+	if who.Device != nil {
+		device = who.Device.Name
+	}
+	req, err := store.CreateBy(who.UserName(), device, in.ClientID, in.Text, in.State, png)
 	if err != nil {
 		writeError(w, http.StatusUnprocessableEntity, "%v", err)
 		return
@@ -88,7 +95,30 @@ func (s *Server) handleRequestList(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "requests: %v", err)
 		return
 	}
+	if who := auth.PrincipalOf(r); !who.Owner() {
+		mine := []*devreq.Request{}
+		for _, req := range list {
+			if req.User == who.UserName() {
+				mine = append(mine, req)
+			}
+		}
+		list = mine
+	}
 	writeJSON(w, http.StatusOK, list)
+}
+
+// visible is the request a route names, if the one asking may see it: an
+// owner any, anyone else their own. Another user's request is as absent
+// as one that does not exist.
+func visible(store *devreq.Store, r *http.Request) (*devreq.Request, error) {
+	req, err := store.Get(r.PathValue("id"))
+	if err != nil {
+		return nil, err
+	}
+	if who := auth.PrincipalOf(r); !who.Owner() && req.User != who.UserName() {
+		return nil, fmt.Errorf("%w: %s", devreq.ErrNotFound, req.ID)
+	}
+	return req, nil
 }
 
 // GET /dev/{project}/requests/{id}
@@ -97,7 +127,7 @@ func (s *Server) handleRequestGet(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	req, err := store.Get(r.PathValue("id"))
+	req, err := visible(store, r)
 	if err != nil {
 		writeError(w, http.StatusNotFound, "%v", err)
 		return
@@ -119,7 +149,10 @@ func (s *Server) handleRequestAnswer(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "bad request body: %v", err)
 		return
 	}
-	req, err := store.Answer(r.PathValue("id"), in.Answer)
+	req, err := visible(store, r)
+	if err == nil {
+		req, err = store.Answer(req.ID, in.Answer)
+	}
 	switch {
 	case errors.Is(err, devreq.ErrNotFound):
 		writeError(w, http.StatusNotFound, "%v", err)

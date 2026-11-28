@@ -34,7 +34,10 @@ func TestAuthorized(t *testing.T) {
 func TestOpen(t *testing.T) {
 	token := strings.Repeat("ab", 32)
 	cases := map[string]bool{
-		"/ping": true,
+		"/ping":         true,
+		"/auth/enrol":   true,
+		"/auth/enrol/x": false,
+		"/auth/devices": false,
 		"/builds/chiron/" + token + "/manifest.plist":   true,
 		"/builds/chiron/" + token + "/Chiron.ipa":       true,
 		"/builds/stylish/" + token + "/Stylish-mac.zip": true,
