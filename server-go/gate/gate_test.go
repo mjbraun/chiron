@@ -15,6 +15,8 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+
+	"github.com/mjbraun/chiron/server/auth"
 )
 
 // echoListener stands in for sshd: whatever arrives on a connection comes
@@ -319,5 +321,55 @@ func TestBookNeedsTheKey(t *testing.T) {
 		if c.want == http.StatusUnauthorized && !strings.Contains(string(body), "unauthorized") {
 			t.Errorf("%s: body %q", c.name, body)
 		}
+	}
+}
+
+// A device's own token opens the gate for what its scopes reach: an
+// owner's the book and the tunnel, a member's its project's requests.
+func TestDevicesComeThroughTheGateByTheirScopes(t *testing.T) {
+	book := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "book "+r.URL.Path) }))
+	t.Cleanup(book.Close)
+	bookURL, _ := url.Parse(book.URL)
+	devices := auth.OpenStore(t.TempDir())
+	owner, _, _ := devices.Issue("matt", "iPad", "chiron", []string{auth.ScopeOwner})
+	member, md, _ := devices.Issue("Anna", "iPhone", "stylish", []string{auth.RequestScope("stylish")})
+	srv := httptest.NewServer(Handler(Config{Key: "k1", Devices: devices, Upstream: bookURL, SSHAddr: echoListener(t)}))
+	t.Cleanup(srv.Close)
+
+	status := func(method, path, bearer string) int {
+		t.Helper()
+		req, _ := http.NewRequest(method, srv.URL+path, nil)
+		if bearer != "" {
+			req.Header.Set("Authorization", "Bearer "+bearer)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		return resp.StatusCode
+	}
+	for _, c := range []struct {
+		name, method, path, bearer string
+		want                       int
+	}{
+		{"owner, the book", "GET", "/subjects", owner, 200},
+		{"member, their requests", "POST", "/dev/stylish/requests", member, 200},
+		{"member, the book", "GET", "/subjects", member, 403},
+		{"member, the tunnel", "GET", "/ssh", member, 403},
+		{"stranger, the tunnel", "GET", "/ssh", "dev_" + strings.Repeat("0", 64), 401},
+		{"an invite is traded with no key", "POST", "/auth/enrol", "", 200},
+	} {
+		if got := status(c.method, c.path, c.bearer); got != c.want {
+			t.Errorf("%s: %d want %d", c.name, got, c.want)
+		}
+	}
+	// The owner gets as far as the WebSocket handshake, which a plain GET is not.
+	if got := status("GET", "/ssh", owner); got == 401 || got == 403 {
+		t.Errorf("owner at the tunnel: %d", got)
+	}
+	devices.Revoke(md.ID)
+	if got := status("POST", "/dev/stylish/requests", member); got != 401 {
+		t.Errorf("a revoked device: %d", got)
 	}
 }

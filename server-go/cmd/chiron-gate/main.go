@@ -16,6 +16,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/mjbraun/chiron/server/auth"
 	"github.com/mjbraun/chiron/server/gate"
 )
 
@@ -24,6 +25,7 @@ func main() {
 	upstream := flag.String("upstream", "http://127.0.0.1:8081", "the book server")
 	sshAddr := flag.String("ssh", "127.0.0.1:2222", "where sshd listens")
 	mcpAddr := flag.String("mcp", "http://127.0.0.1:8083", "the MCP server for Matt's apps; empty sends its routes to the book")
+	authDir := flag.String("auth", "/home/sprite/chiron/state/auth", "where the book server keeps the devices it has let in")
 	flag.Parse()
 
 	// The same key the book server checks, from the same variable. The gate
@@ -45,7 +47,7 @@ func main() {
 
 	server := &http.Server{
 		Addr:    *listen,
-		Handler: gate.Handler(gate.Config{Key: key, Upstream: up, MCP: mcp, SSHAddr: *sshAddr}),
+		Handler: gate.Handler(gate.Config{Key: key, Devices: auth.OpenStore(*authDir), Upstream: up, MCP: mcp, SSHAddr: *sshAddr}),
 		// Tunnels and chapter generation both live for a long time; the
 		// header timeout is the only one that makes sense here.
 		ReadHeaderTimeout: 15 * time.Second,

@@ -98,7 +98,7 @@ deploy-mcp:
 	[ -n "$$key" ] || { echo "chiron-server carries no CHIRON_AUTH_TOKEN" >&2; exit 1; }; \
 	sprite-env services list | grep -q '"personal-mcp"' && sprite-env services delete personal-mcp >/dev/null; \
 	sprite-env services create personal-mcp --cmd $(SERVED)/bin/personal-mcp \
-	  --args "-listen,127.0.0.1:8083,-issuer,$$(sprite-env info | python3 -c 'import json,sys; print(json.load(sys.stdin)["sprite_url"])'),-book,http://127.0.0.1:8081,-config,$(SERVED)/server/config.yaml,-state,$(SERVED)/state/mcp" \
+	  --args "-listen,127.0.0.1:8083,-issuer,$$(sprite-env info | python3 -c 'import json,sys; print(json.load(sys.stdin)["sprite_url"])'),-book,http://127.0.0.1:8081,-config,$(SERVED)/server/config.yaml,-state,$(SERVED)/state/mcp,-auth,$(SERVED)/state/auth" \
 	  --env "CHIRON_AUTH_TOKEN=$$key" --dir $(SERVED) >/dev/null
 	sleep 2
 	@printf 'mcp metadata  %s\n' "$$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8083/.well-known/oauth-authorization-server)"

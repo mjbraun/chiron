@@ -24,6 +24,9 @@ type Config struct {
 	// Key is the shared client key, the same one the book server checks.
 	// It opens the tunnel; sshd then demands an SSH key of its own.
 	Key string
+	// Devices are the devices let in with tokens of their own, as the
+	// book server keeps them; nil knows the key alone.
+	Devices *auth.Store
 	// Upstream is the book server, on loopback.
 	Upstream *url.URL
 	// MCP is the MCP server for Matt's apps, on loopback; it answers /mcp,
@@ -43,16 +46,13 @@ const readLimit = 1 << 20
 
 func Handler(cfg Config) http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("/ssh", func(w http.ResponseWriter, r *http.Request) {
-		if !auth.Authorized(r, cfg.Key) {
-			http.Error(w, "unauthorized", http.StatusUnauthorized)
-			return
-		}
+	guard := auth.Guard{Key: cfg.Key, Store: cfg.Devices}
+	mux.Handle("/ssh", keyed(guard, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		tunnel(w, r, cfg.SSHAddr)
-	})
+	})))
 	proxy := httputil.NewSingleHostReverseProxy(cfg.Upstream)
 	proxy.ErrorLog = log.Default()
-	mux.Handle("/", keyed(cfg.Key, proxy))
+	mux.Handle("/", keyed(guard, proxy))
 	if cfg.MCP != nil {
 		mcp := httputil.NewSingleHostReverseProxy(cfg.MCP)
 		mcp.ErrorLog = log.Default()
@@ -67,15 +67,20 @@ func Handler(cfg Config) http.Handler {
 	return mux
 }
 
-// keyed lets a request through to the book only with the shared key, by
-// the book's own rule, so the book is closed here even if its own copy of
-// the key is ever missing. The answer has the book's shape.
-func keyed(key string, h http.Handler) http.Handler {
+// keyed lets a request through only for the root key or a device whose
+// scopes reach it, by the book's own rule, so the book is closed here
+// even if its own copy of the key is ever missing, and the tunnel is an
+// owner's alone. The answer has the book's shape.
+func keyed(guard auth.Guard, h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !auth.Open(r.URL.Path) && !auth.Authorized(r, key) {
+		if _, code := guard.Check(r); code != 0 {
+			detail := "unauthorized"
+			if code == http.StatusForbidden {
+				detail = "this device is not let in here"
+			}
 			w.Header().Set("Content-Type", "application/json")
-			w.WriteHeader(http.StatusUnauthorized)
-			io.WriteString(w, `{"detail":"unauthorized"}`+"\n")
+			w.WriteHeader(code)
+			io.WriteString(w, `{"detail":"`+detail+`"}`+"\n")
 			return
 		}
 		h.ServeHTTP(w, r)

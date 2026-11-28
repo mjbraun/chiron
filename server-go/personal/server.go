@@ -7,6 +7,7 @@ package personal
 
 import (
 	"context"
+	"github.com/mjbraun/chiron/server/auth"
 	"log"
 	"net/http"
 	"strconv"
@@ -33,6 +34,9 @@ type Config struct {
 	// Key is the gate's shared key: it authorizes the device that approves
 	// a code and manages grants.
 	Key string
+	// Devices are the devices let in with tokens of their own; an
+	// owner's device approves as the key does. Nil knows the key alone.
+	Devices *auth.Store
 	// StateDir keeps the clients and the grants.
 	StateDir string
 	Packs    []Pack
@@ -70,7 +74,7 @@ func New(cfg Config) (*Server, error) {
 	for _, p := range cfg.Packs {
 		scopes = append(scopes, p.Scopes()...)
 	}
-	a, err := newAuthServer(cfg.Issuer, cfg.Key, scopes, cfg.Now)
+	a, err := newAuthServer(cfg.Issuer, auth.Guard{Key: cfg.Key, Store: cfg.Devices}, scopes, cfg.Now)
 	if err != nil {
 		return nil, err
 	}

@@ -35,11 +35,11 @@ const (
 
 // The authorization server for one person. Claude registers itself as a
 // client, asks for access, and is shown a short code; Matt approves the
-// code in an app of his that holds the gate's key, and Claude gets a
+// code in an app of his on an owner's device, and Claude gets a
 // bearer token for the scopes he granted.
 type authServer struct {
 	issuer string
-	key    string
+	guard  auth.Guard
 	scopes []string
 	now    func() time.Time
 
@@ -75,14 +75,14 @@ type issued struct {
 	Expires     time.Time
 }
 
-func newAuthServer(issuer, key string, scopes []string, now func() time.Time) (*authServer, error) {
+func newAuthServer(issuer string, guard auth.Guard, scopes []string, now func() time.Time) (*authServer, error) {
 	if now == nil {
 		now = time.Now
 	}
 	sorted := slices.Clone(scopes)
 	sort.Strings(sorted)
 	sorted = slices.Compact(sorted)
-	return &authServer{issuer: issuer, key: key, scopes: sorted, now: now, pending: map[string]*pending{}, codes: map[string]*issued{}}, nil
+	return &authServer{issuer: issuer, guard: guard, scopes: sorted, now: now, pending: map[string]*pending{}, codes: map[string]*issued{}}, nil
 }
 
 func (a *authServer) routes(mux *http.ServeMux) {
@@ -100,15 +100,19 @@ func (a *authServer) routes(mux *http.ServeMux) {
 	mux.HandleFunc("DELETE /oauth/grants/{id}", a.keyed(a.deleteGrant))
 }
 
-// keyed is for the device: the gate's shared key, the one every app of
-// Matt's holds, is what may see and answer approvals and revoke grants.
+// keyed is for an owner: the root key or an owner's device may see and
+// answer approvals and revoke grants. A member's device, let in for one
+// project's requests, may not.
 func (a *authServer) keyed(h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if !auth.Authorized(r, a.key) {
-			http.Error(w, "unauthorized", http.StatusUnauthorized)
-			return
+		switch _, code := a.guard.Check(r); code {
+		case 0:
+			h(w, r)
+		case http.StatusForbidden:
+			http.Error(w, "this device is not let in here", code)
+		default:
+			http.Error(w, "unauthorized", code)
 		}
-		h(w, r)
 	}
 }
 

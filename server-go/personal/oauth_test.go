@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"github.com/mjbraun/chiron/server/auth"
 	"io"
 	"log"
 	"net/http"
@@ -50,6 +51,8 @@ type harness struct {
 	client *http.Client
 	logged bytes.Buffer
 	keeper *fakeKeeper
+	// devices are the devices let in beside the key; nil is none.
+	devices *auth.Store
 }
 
 func newHarness(t *testing.T, packs ...Pack) *harness {
@@ -68,7 +71,7 @@ func (h *harness) start(packs ...Pack) {
 	if len(packs) == 0 {
 		packs = []Pack{demoPack{}}
 	}
-	s, err := New(Config{Issuer: "https://books.example", Key: h.key, StateDir: h.dir, Packs: packs, Now: h.clock.now,
+	s, err := New(Config{Issuer: "https://books.example", Key: h.key, Devices: h.devices, StateDir: h.dir, Packs: packs, Now: h.clock.now,
 		Log: log.New(&h.logged, "", 0), Awake: h.keeper})
 	if err != nil {
 		h.t.Fatal(err)
@@ -459,3 +462,29 @@ func (k *fakeKeeper) Renew(name string, d time.Duration) error {
 	return k.note("renew " + name + " " + d.String())
 }
 func (k *fakeKeeper) Release(name string) error { return k.note("release " + name) }
+
+// An owner's device answers approvals and manages grants with its own
+// token; a member's device, let in for one project's requests, does not.
+func TestAnOwnersDeviceApprovesAndAMembersDoesNot(t *testing.T) {
+	h := &harness{t: t, dir: t.TempDir(), clock: &clock{t: time.Date(2031, 1, 5, 12, 0, 0, 0, time.UTC)}, key: "gatekey", keeper: &fakeKeeper{}}
+	h.devices = auth.OpenStore(t.TempDir())
+	h.start()
+	owner, _, _ := h.devices.Issue("matt", "iPad", "chiron", []string{auth.ScopeOwner})
+	member, _, _ := h.devices.Issue("Anna", "iPhone", "stylish", []string{auth.RequestScope("stylish")})
+	for _, c := range []struct {
+		name, method, path, bearer string
+		want                       int
+	}{
+		{"owner lists approvals", "GET", "/oauth/approvals", owner, 200},
+		{"owner lists grants", "GET", "/oauth/grants", owner, 200},
+		{"member lists approvals", "GET", "/oauth/approvals", member, 403},
+		{"member answers one", "POST", "/oauth/approvals", member, 403},
+		{"member lists grants", "GET", "/oauth/grants", member, 403},
+		{"member revokes one", "DELETE", "/oauth/grants/x", member, 403},
+		{"stranger", "GET", "/oauth/grants", "dev_nobody", 401},
+	} {
+		if resp, _ := h.do(c.method, c.path, c.bearer, "", ""); resp.StatusCode != c.want {
+			t.Errorf("%s: %d want %d", c.name, resp.StatusCode, c.want)
+		}
+	}
+}

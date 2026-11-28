@@ -17,6 +17,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/mjbraun/chiron/server/auth"
 	"github.com/mjbraun/chiron/server/bookclient"
 	"github.com/mjbraun/chiron/server/devagent"
 	"github.com/mjbraun/chiron/server/personal"
@@ -28,6 +29,7 @@ func main() {
 	book := flag.String("book", "http://127.0.0.1:8081", "the book server")
 	config := flag.String("config", "", "the book server's config.yaml, for its projects")
 	state := flag.String("state", "", "where clients and grants are kept")
+	authDir := flag.String("auth", "", "where the book server keeps the devices it has let in; empty knows the key alone")
 	spriteAPI := flag.String("sprite-api", "/.sprite/api.sock", "the sprite runtime's API, which holds the sprite awake while a client is talking")
 	flag.Parse()
 	if *issuer == "" || *state == "" {
@@ -52,6 +54,9 @@ func main() {
 	cfg := personal.Config{
 		Issuer: strings.TrimRight(*issuer, "/"), Key: key, StateDir: *state,
 		Packs: []personal.Pack{personal.ChironPack{Book: client}, personal.RequestsPack{Book: client, Projects: projects}},
+	}
+	if *authDir != "" {
+		cfg.Devices = auth.OpenStore(*authDir)
 	}
 	// On a sprite the runtime's API holds it awake while a client is
 	// talking; nothing else keeps it from pausing between Claude's calls.
