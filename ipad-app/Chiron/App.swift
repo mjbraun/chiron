@@ -618,9 +618,20 @@ struct DeviceKeySection: View {
     @State private var fingerprint: String?
 
     static var deviceName: String {
+        // On a Mac the system calls every Catalyst app's device "iPad".
+        #if targetEnvironment(macCatalyst)
+        let name = macName(host: ProcessInfo.processInfo.hostName)
+        #else
         let name = UIDevice.current.name
+        #endif
         let allowed = name.filter { $0.isLetter || $0.isNumber || $0 == " " || $0 == "." || $0 == "_" || $0 == "-" || $0 == "'" }
         return allowed.isEmpty ? "iPad" : String(allowed.prefix(64))
+    }
+
+    /// A Mac's name from its host name: "Eisenhower.local" is Eisenhower.
+    static func macName(host: String) -> String {
+        let first = host.split(separator: ".").first.map(String.init) ?? ""
+        return first.isEmpty || first == "localhost" ? "Mac" : first
     }
 
     var body: some View {
