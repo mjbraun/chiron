@@ -32,6 +32,16 @@ You are on the machine that serves the book. Facts that matter:
   `chiron-app open subject=ai`, `chiron-app shot page.png`); it works only
   while the reader has the agent switched on in the app's server settings.
 - Services are `sprite-env services ...`; logs under `/.sprite/logs/services/`.
+- An app whose project has `stylist: true` in `config.yaml` (Stylish)
+  puts its members' questions to a stylist here: `POST
+  /apps/<project>/stylist/turns` starts one, `GET .../turns/{id}` reads
+  the answer, turns kept under `state/stylist/<project>/`
+  (`httpapi/stylist.go`, `server-go/stylist`). The answer is one `claude
+  -p` call (`ClaudeCLI.Research`) whose system prompt and conversation
+  come from the device, so it has web search and no other tool, and none
+  of the server's `CHIRON_` environment; one runs at a time. A device
+  with `<project>:request` reaches these two routes and reads only its
+  own user's turns.
 - `personal-mcp` (`make deploy-mcp`) on `127.0.0.1:8083` is the MCP
   server Claude's connector reaches through the gate at `/mcp`
   (SPRITE-DEV-PLAN.md phase I): its own OAuth authorization server

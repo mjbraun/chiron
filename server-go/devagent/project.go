@@ -28,7 +28,10 @@ type Project struct {
 	// AppPaths are the paths whose change means the app is to be built
 	// on the Mac, which verifies the change before it is merged.
 	AppPaths []string `yaml:"app_paths"`
-	Brief    Brief    `yaml:"brief"`
+	// Stylist says the app has a stylist its members put questions to,
+	// answered on the server by a model that searches the web.
+	Stylist bool  `yaml:"stylist"`
+	Brief   Brief `yaml:"brief"`
 }
 
 // Brief is what the agent's prompt says about a project.

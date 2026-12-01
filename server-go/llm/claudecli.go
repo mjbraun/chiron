@@ -101,6 +101,84 @@ func (c *ClaudeCLI) Command(role, system string) []string {
 	return argv
 }
 
+// ResearchCommand builds the argv of a call that answers by searching the
+// web. The system prompt and the conversation came from a device and what
+// the search returns comes from anyone, so the call has web search and no
+// other tool: no shell, no files, no fetch from this machine, none of the
+// user's MCP servers. system is the whole system prompt, not an addition
+// to the coding agent's. The conversation goes to the CLI on stdin.
+func (c *ClaudeCLI) ResearchCommand(system string) []string {
+	argv := []string{
+		"claude", "-p",
+		"--system-prompt", system,
+		"--output-format", "json",
+		"--tools", "WebSearch",
+		"--allowedTools", "WebSearch",
+		"--strict-mcp-config",
+		"--max-turns", "40",
+		"--effort", effort(),
+		"--model", c.ModelFor("stylist"),
+	}
+	if c.ConfigDir != "" {
+		argv = append(argv, "--debug-file", c.debugFile("stylist"))
+	}
+	return argv
+}
+
+// How long one researched answer may take: a question that needs a dozen
+// searches runs for minutes.
+const researchTimeout = 15 * time.Minute
+
+// Research answers prompt by searching the web, as the stylist of an app.
+func (c *ClaudeCLI) Research(system, prompt string) (string, error) {
+	if !c.available() {
+		return "", Errorf("claude-cli: `claude` not on PATH")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), researchTimeout)
+	defer cancel()
+	argv := c.ResearchCommand(system)
+	started := time.Now()
+	stdout, err := run(ctx, argv, prompt, researchEnv(c.ConfigDir))
+	took := time.Since(started).Round(time.Second)
+	if ctx.Err() == context.DeadlineExceeded {
+		log.Printf("claude-cli stylist: timed out after %v: %v\n%s", took, err, debugTail(argv))
+		return "", Errorf("The stylist ran out of time (%v).", took)
+	}
+	log.Printf("claude-cli stylist: %d KB prompt, %d KB reply in %v", len(prompt)/1024, len(stdout)/1024, took)
+	forget(argv)
+	var envelope struct {
+		Result  string `json:"result"`
+		IsError bool   `json:"is_error"`
+		Subtype string `json:"subtype"`
+	}
+	if jsonErr := json.Unmarshal(stdout, &envelope); jsonErr != nil {
+		if err != nil {
+			return "", Errorf("claude-cli: %v", err)
+		}
+		return "", Errorf("claude-cli: unreadable envelope: %v", jsonErr)
+	}
+	if err != nil || envelope.IsError || strings.TrimSpace(envelope.Result) == "" {
+		detail := tail(strings.TrimSpace(envelope.Result), 400)
+		if detail == "" {
+			detail = envelope.Subtype
+		}
+		return "", Errorf("claude-cli: %s", detail)
+	}
+	return envelope.Result, nil
+}
+
+// researchEnv is cliEnv without the server's own settings: its key and
+// anything else named for it stay out of a call that reads the web.
+func researchEnv(configDir string) []string {
+	var env []string
+	for _, kv := range cliEnv(configDir) {
+		if !strings.HasPrefix(kv, "CHIRON_") {
+			env = append(env, kv)
+		}
+	}
+	return env
+}
+
 func (c *ClaudeCLI) debugFile(role string) string {
 	dir := filepath.Join(c.ConfigDir, "debug")
 	_ = os.MkdirAll(dir, 0o755)

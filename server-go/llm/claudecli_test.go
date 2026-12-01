@@ -250,3 +250,46 @@ func TestCallsWaitLongerForTheFirstByte(t *testing.T) {
 		t.Errorf("author deadline %v leaves no room for one long first wait and the reply", roleTimeouts["author"])
 	}
 }
+
+// The stylist's research runs on text that came from a device and reads
+// the web: web search is its only tool, the system prompt is the caller's
+// whole, and nothing of the server's own environment goes with it.
+func TestResearchSearchesTheWebAndNothingElse(t *testing.T) {
+	c := &ClaudeCLI{Model: "m"}
+	argv := c.ResearchCommand("SYSTEM")
+	flags := map[string]string{}
+	for i := 0; i < len(argv)-1; i++ {
+		if strings.HasPrefix(argv[i], "--") {
+			flags[argv[i]] = argv[i+1]
+		}
+	}
+	if flags["--tools"] != "WebSearch" || flags["--allowedTools"] != "WebSearch" {
+		t.Errorf("tools = %q, allowed = %q", flags["--tools"], flags["--allowedTools"])
+	}
+	if flags["--system-prompt"] != "SYSTEM" {
+		t.Errorf("system prompt = %q", flags["--system-prompt"])
+	}
+	if _, ok := flags["--append-system-prompt"]; ok {
+		t.Error("the coding agent's own prompt is still in front")
+	}
+	if !slicesContains(argv, "--strict-mcp-config") {
+		t.Error("the user's MCP servers would come along")
+	}
+
+	t.Setenv("CHIRON_AUTH_TOKEN", "rootkey")
+	t.Setenv("CHIRON_SPRITE_TOKEN", "x")
+	for _, kv := range researchEnv("") {
+		if strings.HasPrefix(kv, "CHIRON_") {
+			t.Errorf("the research would run with %s", strings.SplitN(kv, "=", 2)[0])
+		}
+	}
+}
+
+func slicesContains(list []string, want string) bool {
+	for _, v := range list {
+		if v == want {
+			return true
+		}
+	}
+	return false
+}

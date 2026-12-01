@@ -67,6 +67,7 @@ projects:
   stylish:
     repo: /home/sprite/src/stylish
     app_paths: [Stylish/, StylishCore/, StylishShare/, StylishUITests/, project.yml]
+    stylist: true
     brief:
       name: Stylish
       read_first: [README.md]

@@ -252,6 +252,16 @@ type Server struct {
 	piecesOnce sync.Once
 	pieces     *writing.Store
 	passes     sync.WaitGroup
+
+	// researcher answers the stylist's questions; nil on a server whose
+	// model cannot search the web. turns tracks the questions being
+	// researched, so tests (and shutdown) can wait for them, turnsRunning
+	// which they are, and researchMu lets one through at a time.
+	researcher   Researcher
+	turns        sync.WaitGroup
+	turnsMu      sync.Mutex
+	turnsRunning map[string]bool
+	researchMu   sync.Mutex
 }
 
 func New(cfg *Config, root string) (*Server, error) {
@@ -281,6 +291,10 @@ func New(cfg *Config, root string) (*Server, error) {
 			ClaudeCLIModel: cfg.ClaudeCLIModel, Upstreams: cfg.Upstreams, LLM: cfg.LLM,
 			CLIConfigDir: filepath.Join(root, "claude"),
 		}),
+	}
+	s.turnsRunning = map[string]bool{}
+	if cli, ok := s.chain.(*llm.ClaudeCLI); ok {
+		s.researcher = cli
 	}
 	s.startGenerate = func(slug, title, brief string, named []string, planOnly bool) {
 		go s.generate(slug, title, brief, named, planOnly)
@@ -525,6 +539,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /dev/{project}/requests", s.handleRequestList)
 	mux.HandleFunc("GET /dev/{project}/requests/{id}", s.handleRequestGet)
 	mux.HandleFunc("POST /dev/{project}/requests/{id}/answer", s.handleRequestAnswer)
+	mux.HandleFunc("POST /apps/{project}/stylist/turns", s.handleStylistAsk)
+	mux.HandleFunc("GET /apps/{project}/stylist/turns/{id}", s.handleStylistAnswer)
 	mux.HandleFunc("POST /alerts", s.handleAlertPost)
 	mux.HandleFunc("GET /alerts", s.handleAlertList)
 	mux.HandleFunc("GET /builds/{project}/latest", s.handleBuildLatest)

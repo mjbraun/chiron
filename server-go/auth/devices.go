@@ -360,7 +360,7 @@ func (p Principal) UserName() string {
 
 // Allows says whether the principal may make this request. An owner may
 // make any. A device with a project's request scope reaches that
-// project's requests and its latest build; every device reaches its own
+// project's requests, its latest build and its stylist; every device reaches its own
 // record, to read it and to give its token up. Nothing else: a route
 // added later is closed to a member until it is named here.
 func (p Principal) Allows(method, path string) bool {
@@ -383,6 +383,13 @@ func (p Principal) Allows(method, path string) bool {
 		switch {
 		case parts[0] == "builds":
 			if len(parts) == 3 && parts[2] == "latest" && get {
+				return true
+			}
+		case parts[0] == "apps":
+			if len(parts) < 4 || parts[2] != "stylist" || parts[3] != "turns" {
+				continue
+			}
+			if len(parts) == 4 && post || len(parts) == 5 && get {
 				return true
 			}
 		case parts[0] != "dev" || parts[2] != "requests":
