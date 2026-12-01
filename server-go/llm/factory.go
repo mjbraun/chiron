@@ -1,6 +1,10 @@
 package llm
 
-import "os"
+import (
+	"os"
+
+	"github.com/mjbraun/personal-apps/sprite/claudecli"
+)
 
 // FactoryConfig is the slice of config.yaml the factory needs.
 type FactoryConfig struct {
@@ -29,12 +33,12 @@ func New(cfg FactoryConfig) Chain {
 	switch provider {
 	case "anthropic":
 		a := NewAnthropic(cfg.AnthropicModel)
-		a.Latest = NewLatest()
+		a.Latest = claudecli.NewLatest()
 		return a
 	case "claude-cli":
 		// An empty model means the newest of the book's family for every
-		// role, BookModel when the API cannot say.
-		return &ClaudeCLI{Model: cfg.ClaudeCLIModel, ConfigDir: cfg.CLIConfigDir, Latest: NewLatest()}
+		// role, claudecli.BuildModel when the API cannot say.
+		return &ClaudeCLI{Model: cfg.ClaudeCLIModel, ConfigDir: cfg.CLIConfigDir, Latest: claudecli.NewLatest()}
 	default:
 		return NewOpenAIChain(cfg.Upstreams, cfg.LLM)
 	}

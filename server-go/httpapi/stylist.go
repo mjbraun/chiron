@@ -7,9 +7,9 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/mjbraun/chiron/server/auth"
-	"github.com/mjbraun/chiron/server/devagent"
-	"github.com/mjbraun/chiron/server/stylist"
+	"github.com/mjbraun/personal-apps/sprite/advisor"
+	"github.com/mjbraun/personal-apps/sprite/auth"
+	"github.com/mjbraun/personal-apps/sprite/devagent"
 )
 
 // Researcher answers a question by reading the web: system is who it is
@@ -18,15 +18,15 @@ type Researcher interface {
 	Research(system, prompt string) (string, error)
 }
 
-// stylistTurns is the turns of one project's stylist.
-func (s *Server) stylistTurns(project string) *stylist.Store {
-	return stylist.Open(filepath.Join(filepath.Dir(s.requestsDir), "stylist", project))
+// stylistTurns is the turns of one project's advisor.
+func (s *Server) stylistTurns(project string) *advisor.Store {
+	return advisor.Open(filepath.Join(filepath.Dir(s.requestsDir), "stylist", project))
 }
 
 // stylistFor is the turns of the project a route names. A project the
 // config gives no stylist, or a server with nothing to research with, is
 // a 404, written here: the app reads that as "no stylist yet".
-func (s *Server) stylistFor(w http.ResponseWriter, r *http.Request) (*stylist.Store, bool) {
+func (s *Server) stylistFor(w http.ResponseWriter, r *http.Request) (*advisor.Store, bool) {
 	name := r.PathValue("project")
 	if p, ok := s.cfg.Projects[name]; !ok || !p.Stylist || s.researcher == nil {
 		writeError(w, http.StatusNotFound, "no stylist for %q here", name)
@@ -46,7 +46,7 @@ func (s *Server) handleStylistAsk(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Member   string            `json:"member"`
 		System   string            `json:"system"`
-		Messages []stylist.Message `json:"messages"`
+		Messages []advisor.Message `json:"messages"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 2<<20)).Decode(&in); err != nil {
 		writeError(w, http.StatusBadRequest, "bad request body: %v", err)
@@ -56,7 +56,7 @@ func (s *Server) handleStylistAsk(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnprocessableEntity, "no prompt for the stylist")
 		return
 	}
-	prompt, err := stylist.Prompt(in.Messages)
+	prompt, err := advisor.Prompt(in.Messages)
 	if err != nil {
 		writeError(w, http.StatusUnprocessableEntity, "%v", err)
 		return
@@ -79,10 +79,10 @@ func (s *Server) handleStylistAsk(w http.ResponseWriter, r *http.Request) {
 		text, err := s.researcher.Research(in.System, prompt)
 		s.researchMu.Unlock()
 		if err != nil {
-			turn.Status, turn.Error = stylist.Failed, err.Error()
+			turn.Status, turn.Error = advisor.Failed, err.Error()
 			log.Printf("stylist %s: %v", turn.ID, err)
 		} else {
-			turn.Status, turn.Text = stylist.Done, text
+			turn.Status, turn.Text = advisor.Done, text
 		}
 		if err := store.Save(turn); err != nil {
 			log.Printf("stylist %s: keep answer: %v", turn.ID, err)
@@ -104,16 +104,16 @@ func (s *Server) handleStylistAnswer(w http.ResponseWriter, r *http.Request) {
 	}
 	turn, err := store.Get(r.PathValue("id"))
 	if who := auth.PrincipalOf(r); err != nil || (!who.Owner() && turn.User != who.UserName()) {
-		writeError(w, http.StatusNotFound, "%v: %s", stylist.ErrNotFound, r.PathValue("id"))
+		writeError(w, http.StatusNotFound, "%v: %s", advisor.ErrNotFound, r.PathValue("id"))
 		return
 	}
 	s.turnsMu.Lock()
 	running := s.turnsRunning[turn.ID]
 	s.turnsMu.Unlock()
-	if turn.Status == stylist.Working && !running {
+	if turn.Status == advisor.Working && !running {
 		// The server stopped while this was researched; nothing will
 		// finish it.
-		turn.Status, turn.Error = stylist.Failed, "The sprite restarted before the stylist finished. Ask again."
+		turn.Status, turn.Error = advisor.Failed, "The sprite restarted before the stylist finished. Ask again."
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"status": turn.Status, "text": turn.Text, "error": turn.Error})
 }

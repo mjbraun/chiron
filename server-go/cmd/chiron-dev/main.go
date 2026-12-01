@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/mjbraun/chiron/server/devconfig"
-	"github.com/mjbraun/chiron/server/gate/client"
+	"github.com/mjbraun/personal-apps/sprite/gate/client"
 )
 
 const usage = `usage:

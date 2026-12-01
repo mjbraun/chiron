@@ -7,14 +7,14 @@ package personal
 
 import (
 	"context"
-	"github.com/mjbraun/chiron/server/auth"
+	"github.com/mjbraun/personal-apps/sprite/auth"
 	"log"
 	"net/http"
 	"strconv"
 	"sync"
 	"time"
 
-	"github.com/mjbraun/chiron/server/devagent"
+	"github.com/mjbraun/personal-apps/sprite/devagent"
 	sdkauth "github.com/modelcontextprotocol/go-sdk/auth"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )

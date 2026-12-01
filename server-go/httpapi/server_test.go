@@ -2,7 +2,7 @@ package httpapi
 
 import (
 	"encoding/json"
-	"github.com/mjbraun/chiron/server/devagent"
+	"github.com/mjbraun/personal-apps/sprite/devagent"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"

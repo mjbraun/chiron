@@ -21,7 +21,7 @@ import (
 
 	sdkauth "github.com/modelcontextprotocol/go-sdk/auth"
 
-	"github.com/mjbraun/chiron/server/auth"
+	"github.com/mjbraun/personal-apps/sprite/auth"
 )
 
 // How long a code on the page waits for Matt, how long an authorization

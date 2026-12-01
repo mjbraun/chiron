@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/mjbraun/chiron/server/auth"
+	"github.com/mjbraun/personal-apps/sprite/auth"
 )
 
 // App builds the build Mac made (SPRITE-DEV-PLAN.md phases E, F and H):

@@ -3,6 +3,7 @@ package llm
 import (
 	"context"
 	"errors"
+	"github.com/mjbraun/personal-apps/sprite/claudecli"
 	"os"
 	"time"
 
@@ -10,26 +11,25 @@ import (
 	"github.com/anthropics/anthropic-sdk-go/option"
 )
 
-// BookModel is what every role runs on, grading, planning and authoring
+// claudecli.BuildModel is what every role runs on, grading, planning and authoring
 // alike, through the Claude Code CLI or the API, unless the config names
 // another: the newest Fable the build knew. Latest (models.go) asks the
 // API for a newer one, so the author follows the line's releases.
-const BookModel = "claude-fable-5-2"
 
 // DefaultAnthropicModel is what the server runs on when it talks to the API
 // directly rather than through the Claude Code CLI.
-const DefaultAnthropicModel = BookModel
+const DefaultAnthropicModel = claudecli.BuildModel
 
 // DefaultVisionModel reads handwriting when the server talks to the API.
-const DefaultVisionModel = BookModel
+const DefaultVisionModel = claudecli.BuildModel
 
 // Anthropic is the direct-API backend, used when the server runs somewhere with
 // a key rather than a Claude Code login.
 type Anthropic struct {
 	// Model, when set, is what every role runs on; otherwise Latest's
-	// answer, or BookModel without one.
+	// answer, or claudecli.BuildModel without one.
 	Model  string
-	Latest *Latest
+	Latest *claudecli.Latest
 	client *anthropic.Client
 	err    string
 }

@@ -13,8 +13,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/mjbraun/chiron/server/devagent"
 	"github.com/mjbraun/chiron/server/httpapi"
+	"github.com/mjbraun/personal-apps/sprite/devagent"
 )
 
 func main() {

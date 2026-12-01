@@ -11,6 +11,7 @@ package httpapi
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/mjbraun/personal-apps/sprite/claudecli"
 	"log"
 	"math/rand"
 	"net/http"
@@ -24,15 +25,15 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/mjbraun/chiron/server/agent"
-	"github.com/mjbraun/chiron/server/auth"
 	"github.com/mjbraun/chiron/server/corpus"
-	"github.com/mjbraun/chiron/server/devagent"
-	"github.com/mjbraun/chiron/server/devreq"
 	"github.com/mjbraun/chiron/server/llm"
 	"github.com/mjbraun/chiron/server/pages"
 	"github.com/mjbraun/chiron/server/primer"
 	"github.com/mjbraun/chiron/server/state"
 	"github.com/mjbraun/chiron/server/writing"
+	"github.com/mjbraun/personal-apps/sprite/auth"
+	"github.com/mjbraun/personal-apps/sprite/devagent"
+	"github.com/mjbraun/personal-apps/sprite/devreq"
 )
 
 type SubjectSpec struct {
@@ -294,7 +295,7 @@ func New(cfg *Config, root string) (*Server, error) {
 	}
 	s.turnsRunning = map[string]bool{}
 	if cli, ok := s.chain.(*llm.ClaudeCLI); ok {
-		s.researcher = cli
+		s.researcher = &claudecli.Researcher{Model: cli.Model, Latest: cli.Latest, ConfigDir: cli.ConfigDir}
 	}
 	s.startGenerate = func(slug, title, brief string, named []string, planOnly bool) {
 		go s.generate(slug, title, brief, named, planOnly)

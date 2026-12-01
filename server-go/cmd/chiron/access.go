@@ -5,7 +5,7 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/mjbraun/chiron/server/auth"
+	"github.com/mjbraun/personal-apps/sprite/auth"
 )
 
 const accessUsage = `  chiron invite [-user U] [-member PROJECT] [-url PUBLIC]

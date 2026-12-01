@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/mjbraun/chiron/server/devagent"
+	"github.com/mjbraun/personal-apps/sprite/devagent"
 )
 
 // A stylist that answers at once with what it was asked.

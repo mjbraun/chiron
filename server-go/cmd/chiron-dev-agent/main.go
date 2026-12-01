@@ -8,14 +8,14 @@ package main
 
 import (
 	"flag"
+	"github.com/mjbraun/personal-apps/sprite/claudecli"
 	"log"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
-	"github.com/mjbraun/chiron/server/devagent"
-	"github.com/mjbraun/chiron/server/llm"
+	"github.com/mjbraun/personal-apps/sprite/devagent"
 )
 
 func main() {
@@ -39,7 +39,7 @@ func main() {
 		RequestsDir: filepath.Join(*served, "state", "requests"),
 		BuildsDir:   filepath.Join(*served, "builds"),
 		Mac:         *mac,
-		Model:       *model, Models: llm.NewLatest(), Exec: devagent.Shell{},
+		Model:       *model, Models: claudecli.NewLatest(), Exec: devagent.Shell{},
 	}
 	// On a sprite the runtime's API holds it awake while a request runs.
 	if _, err := os.Stat(*spriteAPI); err == nil {

@@ -2,6 +2,7 @@ package llm
 
 import (
 	"context"
+	"github.com/mjbraun/personal-apps/sprite/claudecli"
 	"os"
 	"os/exec"
 	"strings"
@@ -55,7 +56,7 @@ func TestAPromptLargerThanAnArgumentReachesTheCLIOnStdin(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	out, err := run(ctx, []string{"cat"}, prompt, cliEnv(""))
+	out, err := claudecli.Run(ctx, []string{"cat"}, prompt, claudecli.Env(""))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,11 +71,11 @@ func TestEveryRoleRunsOnTheBooksModel(t *testing.T) {
 	c := &ClaudeCLI{}
 	for _, role := range []string{"grader", "planner", "author", "something new"} {
 		argv := c.Command(role, "s")
-		if got := argv[len(argv)-1]; got != BookModel {
-			t.Errorf("%s uses %q, want %s", role, got, BookModel)
+		if got := argv[len(argv)-1]; got != claudecli.BuildModel {
+			t.Errorf("%s uses %q, want %s", role, got, claudecli.BuildModel)
 		}
 	}
-	if st := c.Status(); st.Connected && st.Model != BookModel {
+	if st := c.Status(); st.Connected && st.Model != claudecli.BuildModel {
 		t.Errorf("status names %q", st.Model)
 	}
 	pinned := &ClaudeCLI{Model: "haiku"}
@@ -86,14 +87,14 @@ func TestEveryRoleRunsOnTheBooksModel(t *testing.T) {
 
 // The build knows the newest Fable of its day; Latest looks for a newer one.
 func TestTheDirectAPIDefaultsToTheBooksModel(t *testing.T) {
-	if BookModel != "claude-fable-5-2" {
-		t.Errorf("the build's model is %q, want claude-fable-5-2", BookModel)
+	if claudecli.BuildModel != "claude-fable-5-2" {
+		t.Errorf("the build's model is %q, want claude-fable-5-2", claudecli.BuildModel)
 	}
-	if DefaultAnthropicModel != BookModel || DefaultVisionModel != BookModel {
+	if DefaultAnthropicModel != claudecli.BuildModel || DefaultVisionModel != claudecli.BuildModel {
 		t.Errorf("defaults: text %q, vision %q", DefaultAnthropicModel, DefaultVisionModel)
 	}
 	api := NewAnthropic("")
-	if got := api.ModelFor("author"); got != BookModel {
+	if got := api.ModelFor("author"); got != claudecli.BuildModel {
 		t.Errorf("with nothing to ask the API runs on %q", got)
 	}
 }
@@ -140,7 +141,7 @@ func TestRunReturnsAtTheDeadlineDespiteAChildOnThePipe(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
 	defer cancel()
 	start := time.Now()
-	_, err := run(ctx, []string{"sh", "-c", "sleep 30 & exec sleep 30"}, "", cliEnv(""))
+	_, err := claudecli.Run(ctx, []string{"sh", "-c", "sleep 30 & exec sleep 30"}, "", claudecli.Env(""))
 	if err == nil {
 		t.Fatal("a killed call returned no error")
 	}
@@ -151,7 +152,7 @@ func TestRunReturnsAtTheDeadlineDespiteAChildOnThePipe(t *testing.T) {
 
 func TestCLICallsRunWithoutTheUpdaterInTheirOwnConfigDir(t *testing.T) {
 	dir := t.TempDir() + "/claude"
-	env := strings.Join(cliEnv(dir), "\n")
+	env := strings.Join(claudecli.Env(dir), "\n")
 	for _, want := range []string{"DISABLE_AUTOUPDATER=1", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1", "CLAUDE_CONFIG_DIR=" + dir} {
 		if !strings.Contains(env, want) {
 			t.Errorf("env lacks %s", want)
@@ -160,7 +161,7 @@ func TestCLICallsRunWithoutTheUpdaterInTheirOwnConfigDir(t *testing.T) {
 	if _, err := os.Stat(dir); err != nil {
 		t.Errorf("config dir not made: %v", err)
 	}
-	if strings.Contains(strings.Join(cliEnv(""), "\n"), "CLAUDE_CONFIG_DIR") {
+	if strings.Contains(strings.Join(claudecli.Env(""), "\n"), "CLAUDE_CONFIG_DIR") {
 		t.Error("no dir asked for, yet one set")
 	}
 }
@@ -170,7 +171,7 @@ func TestCLICallsRunWithoutTheUpdaterInTheirOwnConfigDir(t *testing.T) {
 func TestRunKillsTheWholeProcessGroup(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
 	defer cancel()
-	_, _ = run(ctx, []string{"sh", "-c", "sleep 31.7 & exec sleep 31.7"}, "", cliEnv(""))
+	_, _ = claudecli.Run(ctx, []string{"sh", "-c", "sleep 31.7 & exec sleep 31.7"}, "", claudecli.Env(""))
 	time.Sleep(200 * time.Millisecond)
 	if out, _ := exec.Command("pgrep", "-f", "sleep 31.7").Output(); len(strings.TrimSpace(string(out))) > 0 {
 		exec.Command("pkill", "-f", "sleep 31.7").Run()
@@ -199,12 +200,12 @@ func TestCallsNameTheirEffortAndCapThinking(t *testing.T) {
 	if !strings.Contains(strings.Join(argv, " "), "--effort low") {
 		t.Errorf("CHIRON_CLI_EFFORT not honoured: %v", argv)
 	}
-	env := strings.Join(cliEnv(""), "\n")
+	env := strings.Join(claudecli.Env(""), "\n")
 	if !strings.Contains(env, "MAX_THINKING_TOKENS=4000") {
 		t.Errorf("thinking not capped: %s", env)
 	}
 	t.Setenv("CHIRON_THINKING_TOKENS", "1024")
-	if !strings.Contains(strings.Join(cliEnv(""), "\n"), "MAX_THINKING_TOKENS=1024") {
+	if !strings.Contains(strings.Join(claudecli.Env(""), "\n"), "MAX_THINKING_TOKENS=1024") {
 		t.Error("CHIRON_THINKING_TOKENS not honoured")
 	}
 }
@@ -239,7 +240,7 @@ func TestCallsKeepADebugFileUnderTheConfigDir(t *testing.T) {
 // hands back an empty result. The server's calls wait longer for the
 // first byte, for a quiet stream, and for the whole request.
 func TestCallsWaitLongerForTheFirstByte(t *testing.T) {
-	env := strings.Join(cliEnv(""), "\n")
+	env := strings.Join(claudecli.Env(""), "\n")
 	for _, want := range []string{"CLAUDE_STREAM_FIRST_BYTE_TIMEOUT_MS=480000", "API_TIMEOUT_MS=1500000",
 		"CLAUDE_BYTE_STREAM_IDLE_TIMEOUT_MS=1500000", "CLAUDE_STREAM_IDLE_TIMEOUT_MS=1500000"} {
 		if !strings.Contains(env, want) {
@@ -249,47 +250,4 @@ func TestCallsWaitLongerForTheFirstByte(t *testing.T) {
 	if roleTimeouts["author"] < 40*time.Minute {
 		t.Errorf("author deadline %v leaves no room for one long first wait and the reply", roleTimeouts["author"])
 	}
-}
-
-// The stylist's research runs on text that came from a device and reads
-// the web: web search is its only tool, the system prompt is the caller's
-// whole, and nothing of the server's own environment goes with it.
-func TestResearchSearchesTheWebAndNothingElse(t *testing.T) {
-	c := &ClaudeCLI{Model: "m"}
-	argv := c.ResearchCommand("SYSTEM")
-	flags := map[string]string{}
-	for i := 0; i < len(argv)-1; i++ {
-		if strings.HasPrefix(argv[i], "--") {
-			flags[argv[i]] = argv[i+1]
-		}
-	}
-	if flags["--tools"] != "WebSearch" || flags["--allowedTools"] != "WebSearch" {
-		t.Errorf("tools = %q, allowed = %q", flags["--tools"], flags["--allowedTools"])
-	}
-	if flags["--system-prompt"] != "SYSTEM" {
-		t.Errorf("system prompt = %q", flags["--system-prompt"])
-	}
-	if _, ok := flags["--append-system-prompt"]; ok {
-		t.Error("the coding agent's own prompt is still in front")
-	}
-	if !slicesContains(argv, "--strict-mcp-config") {
-		t.Error("the user's MCP servers would come along")
-	}
-
-	t.Setenv("CHIRON_AUTH_TOKEN", "rootkey")
-	t.Setenv("CHIRON_SPRITE_TOKEN", "x")
-	for _, kv := range researchEnv("") {
-		if strings.HasPrefix(kv, "CHIRON_") {
-			t.Errorf("the research would run with %s", strings.SplitN(kv, "=", 2)[0])
-		}
-	}
-}
-
-func slicesContains(list []string, want string) bool {
-	for _, v := range list {
-		if v == want {
-			return true
-		}
-	}
-	return false
 }

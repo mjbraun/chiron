@@ -1,6 +1,6 @@
 module github.com/mjbraun/chiron/server
 
-go 1.26.0
+go 1.26.5
 
 require (
 	github.com/anthropics/anthropic-sdk-go v1.61.0
@@ -13,11 +13,14 @@ require (
 	gopkg.in/yaml.v3 v3.0.1
 )
 
+require github.com/kr/text v0.2.0 // indirect
+
 require (
 	github.com/bahlo/generic-list-go v0.2.0 // indirect
 	github.com/buger/jsonparser v1.1.2 // indirect
 	github.com/google/jsonschema-go v0.4.3 // indirect
 	github.com/invopop/jsonschema v0.14.0 // indirect
+	github.com/mjbraun/personal-apps/sprite v0.0.0
 	github.com/pb33f/ordered-map/v2 v2.3.1 // indirect
 	github.com/segmentio/asm v1.1.3 // indirect
 	github.com/segmentio/encoding v0.5.4 // indirect
@@ -33,3 +36,5 @@ require (
 	golang.org/x/sys v0.48.0 // indirect
 	golang.org/x/time v0.15.0 // indirect
 )
+
+replace github.com/mjbraun/personal-apps/sprite => ../../personal-apps/sprite

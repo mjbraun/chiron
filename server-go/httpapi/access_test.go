@@ -5,9 +5,9 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/mjbraun/chiron/server/auth"
-	"github.com/mjbraun/chiron/server/devagent"
-	"github.com/mjbraun/chiron/server/devreq"
+	"github.com/mjbraun/personal-apps/sprite/auth"
+	"github.com/mjbraun/personal-apps/sprite/devagent"
+	"github.com/mjbraun/personal-apps/sprite/devreq"
 )
 
 func newAccessServer(t *testing.T) *Server {

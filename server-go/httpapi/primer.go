@@ -15,12 +15,12 @@ import (
 	"time"
 
 	"github.com/mjbraun/chiron/server/corpus"
-	"github.com/mjbraun/chiron/server/devagent"
 	"github.com/mjbraun/chiron/server/llm"
 	"github.com/mjbraun/chiron/server/primer"
 	"github.com/mjbraun/chiron/server/render"
 	"github.com/mjbraun/chiron/server/roles"
 	"github.com/mjbraun/chiron/server/sources"
+	"github.com/mjbraun/personal-apps/sprite/devagent"
 )
 
 // Primers: the reader captures something anywhere on the iPad, asks a

@@ -6,7 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
-	"github.com/mjbraun/chiron/server/auth"
+	"github.com/mjbraun/personal-apps/sprite/auth"
 	"io"
 	"log"
 	"net/http"

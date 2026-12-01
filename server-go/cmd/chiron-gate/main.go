@@ -16,8 +16,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/mjbraun/chiron/server/auth"
-	"github.com/mjbraun/chiron/server/gate"
+	"github.com/mjbraun/personal-apps/sprite/auth"
+	"github.com/mjbraun/personal-apps/sprite/gate"
 )
 
 func main() {

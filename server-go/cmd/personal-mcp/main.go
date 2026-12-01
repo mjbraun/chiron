@@ -17,10 +17,10 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/mjbraun/chiron/server/auth"
 	"github.com/mjbraun/chiron/server/bookclient"
-	"github.com/mjbraun/chiron/server/devagent"
 	"github.com/mjbraun/chiron/server/personal"
+	"github.com/mjbraun/personal-apps/sprite/auth"
+	"github.com/mjbraun/personal-apps/sprite/devagent"
 )
 
 func main() {

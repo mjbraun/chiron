@@ -7,9 +7,9 @@ import (
 	"path/filepath"
 	"strconv"
 
-	"github.com/mjbraun/chiron/server/devagent"
 	"github.com/mjbraun/chiron/server/generate"
 	"github.com/mjbraun/chiron/server/sources"
+	"github.com/mjbraun/personal-apps/sprite/devagent"
 )
 
 // generate runs plan then authoring on a worker goroutine, reporting progress

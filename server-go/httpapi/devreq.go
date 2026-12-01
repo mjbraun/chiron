@@ -8,8 +8,8 @@ import (
 	"net/http"
 	"path/filepath"
 
-	"github.com/mjbraun/chiron/server/auth"
-	"github.com/mjbraun/chiron/server/devreq"
+	"github.com/mjbraun/personal-apps/sprite/auth"
+	"github.com/mjbraun/personal-apps/sprite/devreq"
 )
 
 // "Request a change" (SPRITE-DEV-PLAN.md phases G and H): an app posts

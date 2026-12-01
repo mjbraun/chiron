@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/mjbraun/chiron/server/auth"
+	"github.com/mjbraun/personal-apps/sprite/auth"
 )
 
 // Who is let in (package auth): the root key stays on the sprite, and

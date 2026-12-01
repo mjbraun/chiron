@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/mjbraun/chiron/server/devreq"
+	"github.com/mjbraun/personal-apps/sprite/devreq"
 )
 
 // "Request a change" in the app: the text, the app's state and a

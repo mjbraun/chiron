@@ -11,10 +11,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/mjbraun/chiron/server/devagent"
 	"github.com/mjbraun/chiron/server/llm"
 	"github.com/mjbraun/chiron/server/roles"
 	"github.com/mjbraun/chiron/server/writing"
+	"github.com/mjbraun/personal-apps/sprite/devagent"
 )
 
 // The writing side: pieces the writer drafts in the app, kept here with

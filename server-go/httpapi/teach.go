@@ -8,9 +8,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/mjbraun/chiron/server/devagent"
 	"github.com/mjbraun/chiron/server/primer"
 	"github.com/mjbraun/chiron/server/roles"
+	"github.com/mjbraun/personal-apps/sprite/devagent"
 )
 
 // The learner describes what they want to learn, the tutor asks until it can
