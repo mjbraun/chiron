@@ -3,6 +3,12 @@
 # Studio as the real server, but state lives under /tmp/chiron-sim-state-<port>
 # so simulator exchanges never touch the real learner state on :8080.
 #
+# It has the sprite's shape, with no key: the gate on the port given, the
+# book behind it under /chiron (on the port plus 1000) and the shared
+# server that takes change requests and offers builds (plus 2000), the
+# last two built from ../personal-apps/sprite. All three listen on this
+# machine alone.
+#
 #   ./scripts/sim-server.sh                start if not already running
 #   ./scripts/sim-server.sh reset          wipe the throwaway state and restart
 #   ./scripts/sim-server.sh stop
@@ -17,14 +23,22 @@ STATE=/tmp/chiron-sim-state-$PORT
 CONF="$STATE/config.yaml"
 LOG="$STATE/server.log"
 PIDFILE="$STATE/server.pid"
-ADDR=":$PORT"
+ADDR="127.0.0.1:$PORT"
+BOOK="127.0.0.1:$((PORT + 1000))"
+SHARED="127.0.0.1:$((PORT + 2000))"
+APPS="$STATE"
+SPRITE="${PERSONAL_APPS:-$ROOT/../personal-apps}/sprite"
 
+# The pid file holds the three processes, one to a line.
 running() {
-  [ -f "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE")" 2>/dev/null
+  [ -s "$PIDFILE" ] || return 1
+  while read -r pid; do kill -0 "$pid" 2>/dev/null || return 1; done < "$PIDFILE"
 }
 
 stop() {
-  if running; then kill "$(cat "$PIDFILE")"; fi
+  if [ -f "$PIDFILE" ]; then
+    while read -r pid; do kill "$pid" 2>/dev/null || true; done < "$PIDFILE"
+  fi
   rm -f "$PIDFILE"
 }
 
@@ -69,17 +83,28 @@ sed -e "s|corpus_dir: ../corpus|corpus_dir: $ROOT/corpus|" \
     "$ROOT/server/config.yaml" > "$CONF"
 # Everything the server keeps beside its subjects, under the same
 # throwaway dir rather than beside /tmp.
-printf 'primers_dir: %s\nreadings_dir: %s\nrequests_dir: %s\nbuilds_dir: %s\n' "$STATE/state/primers" "$STATE/state/readings" "$STATE/state/requests" "$STATE/builds" >> "$CONF"
+printf 'primers_dir: %s\nreadings_dir: %s\n' "$STATE/state/primers" "$STATE/state/readings" >> "$CONF"
 
+# The one app the shared server and the gate know here.
+mkdir -p "$APPS"
+printf 'apps:\n  chiron:\n    repo: %s\n    server: http://%s\n    brief: {name: Chiron}\n' "$ROOT" "$BOOK" > "$APPS/apps.yaml"
+
+[ -d "$SPRITE" ] || { echo "no personal-apps checkout at $SPRITE (set PERSONAL_APPS)" >&2; exit 1; }
 (cd "$ROOT/server-go" && go build -o "$STATE/chiron-server" ./cmd/chiron-server)
+(cd "$SPRITE" && go build -o "$STATE/apps-server" ./cmd/apps-server && go build -o "$STATE/apps-gate" ./cmd/apps-gate)
 
 # Drive/test mode: enables the dev-drive command queue and the authored-
 # chapter cache - this server exists for UI iteration, never real learning.
-CHIRON_DRIVE=1 "$STATE/chiron-server" -addr "$ADDR" -config "$CONF" >>"$LOG" 2>&1 &
+CHIRON_DRIVE=1 "$STATE/chiron-server" -addr "$BOOK" -config "$CONF" >>"$LOG" 2>&1 &
 echo $! > "$PIDFILE"
+"$STATE/apps-server" -open -addr "$SHARED" -home "$APPS" >>"$LOG" 2>&1 &
+echo $! >> "$PIDFILE"
+"$STATE/apps-gate" -open -listen "$ADDR" -home "$APPS" -platform "http://$SHARED" -mcp "" >>"$LOG" 2>&1 &
+echo $! >> "$PIDFILE"
 
 for _ in $(seq 1 20); do
-  if curl -s -m 1 "http://localhost:$PORT/ping" >/dev/null 2>&1; then
+  if curl -s -m 1 "http://localhost:$PORT/chiron/ping" >/dev/null 2>&1 \
+     && curl -s -m 1 "http://$SHARED/ping" >/dev/null 2>&1; then
     echo "dev server on $ADDR, state in $STATE"
     exit 0
   fi

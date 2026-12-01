@@ -31,7 +31,7 @@ H="http://localhost:$PORT"
 # The server must be fresh for the subject so the walk starts at placement.
 reset_subject() {
   curl -sf -o /dev/null -X POST -H 'Content-Type: application/json' \
-    -d "{\"subject\":\"$SUBJECT\",\"confirm\":true}" "$SERVER/reset"
+    -d "{\"subject\":\"$SUBJECT\",\"confirm\":true}" "$SERVER/chiron/reset"
 }
 
 udid_of() {

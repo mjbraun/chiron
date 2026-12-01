@@ -11,7 +11,6 @@ package httpapi
 import (
 	"encoding/json"
 	"fmt"
-	"github.com/mjbraun/personal-apps/sprite/claudecli"
 	"log"
 	"math/rand"
 	"net/http"
@@ -33,7 +32,6 @@ import (
 	"github.com/mjbraun/chiron/server/writing"
 	"github.com/mjbraun/personal-apps/sprite/auth"
 	"github.com/mjbraun/personal-apps/sprite/devagent"
-	"github.com/mjbraun/personal-apps/sprite/devreq"
 )
 
 type SubjectSpec struct {
@@ -67,25 +65,14 @@ type Config struct {
 	VisionModel string        `yaml:"vision_model"`
 	Session     SessionConfig `yaml:"session"`
 	AuthToken   string        `yaml:"auth_token"`
-	// AuthDir holds the devices let in with tokens of their own; empty
-	// means <parent>/state/auth. The gate and the MCP server read it too.
+	// AuthDir holds the devices let in with tokens of their own, as the
+	// sprite's shared server keeps them; empty means <parent>/state/auth.
 	AuthDir string `yaml:"auth_dir"`
 	// PrimersDir holds captured primers; empty means <parent>/state/primers.
 	PrimersDir string `yaml:"primers_dir"`
 	// ReadingsDir holds books the reader imported to read as they are;
 	// empty means <parent>/state/readings.
 	ReadingsDir string `yaml:"readings_dir"`
-	// RequestsDir holds change requests from the app for the agent;
-	// empty means <parent>/state/requests.
-	RequestsDir string `yaml:"requests_dir"`
-	// BuildsDir holds app builds the build Mac made, a directory per
-	// project, under it one per build named by its token and `latest` a
-	// link to the current one; empty means <parent>/builds.
-	BuildsDir string `yaml:"builds_dir"`
-	// Projects are the apps whose change requests this server takes and
-	// whose builds it offers (SPRITE-DEV-PLAN.md phase H); the agent
-	// reads the same entries. A request or build route names one.
-	Projects map[string]devagent.Project `yaml:"projects"`
 	// Grade all free-text items of a check in one model call. Off by default:
 	// the per-item path is the one verified end to end, and a check is the
 	// moment a learner is most exposed to a regression.
@@ -183,14 +170,8 @@ func (sub *Subject) buildStatus() (bool, string) {
 type Server struct {
 	cfg  *Config
 	root string // directory config.yaml lives in
-	// buildsDir is where app builds are offered from (Config.BuildsDir resolved).
-	buildsDir string
-	// requestsDir holds the change-request queues the apps fill and the
-	// agent drains, one per project under it; requests are the queues
-	// opened so far.
-	requestsDir string
-	requestsMu  sync.Mutex
-	requests    map[string]*devreq.Store
+	// stateDir is where what the server keeps beside its subjects goes.
+	stateDir string
 	// transcribe overrides the ink vision transcriber; tests inject one.
 	transcribe func(hint string, png []byte) (string, error)
 	chain      llm.Chain
@@ -253,16 +234,18 @@ type Server struct {
 	piecesOnce sync.Once
 	pieces     *writing.Store
 	passes     sync.WaitGroup
+}
 
-	// researcher answers the stylist's questions; nil on a server whose
-	// model cannot search the web. turns tracks the questions being
-	// researched, so tests (and shutdown) can wait for them, turnsRunning
-	// which they are, and researchMu lets one through at a time.
-	researcher   Researcher
-	turns        sync.WaitGroup
-	turnsMu      sync.Mutex
-	turnsRunning map[string]bool
-	researchMu   sync.Mutex
+// devicesStore is the devices let in beside the key; a server run open
+// knows none.
+func devicesStore(cfg *Config, root, token string) *auth.Store {
+	if token == "" {
+		return nil
+	}
+	if cfg.AuthDir != "" {
+		return auth.OpenStore(resolve(root, cfg.AuthDir))
+	}
+	return auth.OpenStore(filepath.Join(filepath.Dir(root), "state", "auth"))
 }
 
 func New(cfg *Config, root string) (*Server, error) {
@@ -275,9 +258,7 @@ func New(cfg *Config, root string) (*Server, error) {
 	s := &Server{
 		cfg:            cfg,
 		root:           root,
-		buildsDir:      buildsRoot(cfg, root),
-		requestsDir:    requestsRoot(cfg, root),
-		requests:       map[string]*devreq.Store{},
+		stateDir:       filepath.Join(filepath.Dir(root), "state"),
 		token:          token,
 		devices:        devicesStore(cfg, root, token),
 		authorizedKeys: strings.TrimSpace(os.Getenv("CHIRON_AUTHORIZED_KEYS")),
@@ -292,10 +273,6 @@ func New(cfg *Config, root string) (*Server, error) {
 			ClaudeCLIModel: cfg.ClaudeCLIModel, Upstreams: cfg.Upstreams, LLM: cfg.LLM,
 			CLIConfigDir: filepath.Join(root, "claude"),
 		}),
-	}
-	s.turnsRunning = map[string]bool{}
-	if cli, ok := s.chain.(*llm.ClaudeCLI); ok {
-		s.researcher = &claudecli.Researcher{Model: cli.Model, Latest: cli.Latest, ConfigDir: cli.ConfigDir}
 	}
 	s.startGenerate = func(slug, title, brief string, named []string, planOnly bool) {
 		go s.generate(slug, title, brief, named, planOnly)
@@ -536,17 +513,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /readings/{id}/refetch", s.handleReadingRefetch)
 	mux.HandleFunc("GET /readings/{id}/assets", s.handleReadingAssetList)
 	mux.HandleFunc("GET /readings/{id}/assets/{name}", s.handleReadingAsset)
-	mux.HandleFunc("POST /dev/{project}/requests", s.handleRequestCreate)
-	mux.HandleFunc("GET /dev/{project}/requests", s.handleRequestList)
-	mux.HandleFunc("GET /dev/{project}/requests/{id}", s.handleRequestGet)
-	mux.HandleFunc("POST /dev/{project}/requests/{id}/answer", s.handleRequestAnswer)
-	mux.HandleFunc("POST /apps/{project}/stylist/turns", s.handleStylistAsk)
-	mux.HandleFunc("GET /apps/{project}/stylist/turns/{id}", s.handleStylistAnswer)
 	mux.HandleFunc("POST /alerts", s.handleAlertPost)
 	mux.HandleFunc("GET /alerts", s.handleAlertList)
-	mux.HandleFunc("GET /builds/{project}/latest", s.handleBuildLatest)
-	mux.HandleFunc("GET /builds/{project}/{token}/install", s.handleBuildInstallPage)
-	mux.HandleFunc("GET /builds/{project}/{token}/{file}", s.handleBuildFile)
 	mux.HandleFunc("GET /documents/{doc}", s.handleDocumentGet)
 	mux.HandleFunc("GET /documents/{doc}/file", s.handleDocumentFile)
 	mux.HandleFunc("PUT /documents/{doc}/position", s.handleDocumentPosition)
@@ -603,13 +571,6 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /primer/{subject}", s.handlePrimerDelete)
 	mux.HandleFunc("DELETE /subjects/{subject}", s.handleSubjectDelete)
 	mux.HandleFunc("POST /primer/{subject}/extend", s.handlePrimerExtend)
-	mux.HandleFunc("POST /auth/enrol", s.handleDeviceEnrol)
-	mux.HandleFunc("POST /auth/devices", s.handleDeviceIssue)
-	mux.HandleFunc("GET /auth/devices", s.handleDeviceList)
-	mux.HandleFunc("DELETE /auth/devices/{id}", s.handleDeviceRevoke)
-	mux.HandleFunc("POST /auth/invites", s.handleInvite)
-	mux.HandleFunc("GET /auth/me", s.handleMe)
-	mux.HandleFunc("DELETE /auth/me", s.handleMeDelete)
 	mux.HandleFunc("POST /agent/pubkey", s.handleEnrolKey)
 	mux.HandleFunc("GET /agent/keys", s.handleListKeys)
 	mux.HandleFunc("POST /agent/keys/revoke", s.handleRevokeKey)
@@ -628,8 +589,10 @@ func (s *Server) Handler() http.Handler {
 	return s.requireToken(mux)
 }
 
-// requireToken guards everything auth.Open does not name: the root key
-// opens all of it, a device's token what its scopes reach.
+// requireToken guards everything but /ping: the root key opens it, and
+// so does the token of an owner's device. Who is let in for less (an
+// app's change requests, its builds) is the shared server's business,
+// and none of that is here.
 //
 // An empty token leaves the server open, which is correct on the flight LAN
 // where the only client is the iPad on a Mac-hosted network. It is not optional
@@ -641,12 +604,16 @@ func (s *Server) requireToken(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		who, code := auth.Guard{Key: s.token, Store: s.devices}.Check(r)
-		switch code {
-		case http.StatusUnauthorized:
-			writeJSON(w, code, map[string]string{"detail": "unauthorized"})
-		case http.StatusForbidden:
-			writeJSON(w, code, map[string]string{"detail": "this device is not let in here"})
+		if r.URL.Path == "/ping" {
+			next.ServeHTTP(w, r)
+			return
+		}
+		who, ok := auth.Guard{Key: s.token, Store: s.devices}.Identify(r)
+		switch {
+		case !ok:
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"detail": "unauthorized"})
+		case !who.Owner():
+			writeJSON(w, http.StatusForbidden, map[string]string{"detail": "this device is not let in here"})
 		default:
 			next.ServeHTTP(w, auth.WithPrincipal(r, who))
 		}

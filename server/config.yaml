@@ -48,30 +48,9 @@ session:
 # exposing the server on a public URL.
 auth_token: ""
 
-# The apps whose change requests this server takes and whose builds it
-# offers (SPRITE-DEV-PLAN.md phase H); chiron-dev-agent reads the same
-# entries. Requests queue under state/requests/<project>, builds land
-# under builds/<project>. test and deploy run on the sprite; app_paths
-# are the paths whose change the build Mac verifies before the merge.
-projects:
-  chiron:
-    repo: /home/sprite/src/chiron
-    test: make test
-    deploy: make deploy
-    deploy_paths: [server-go/, corpus/, corpus-v2/]
-    app_paths: [ipad-app/]
-    brief:
-      name: Chiron
-      read_first: [CLAUDE.md, LESSONS.md]
-      quick_check: "go test ./<package>, or node scripts/test-book-js.mjs for the page script"
-  stylish:
-    repo: /home/sprite/src/stylish
-    app_paths: [Stylish/, StylishCore/, StylishShare/, StylishUITests/, project.yml]
-    stylist: true
-    brief:
-      name: Stylish
-      read_first: [README.md]
-      quick_check: "swift build in StylishCore for the package; the app itself only builds on the Mac"
+# The devices let in with tokens of their own, as the sprite's shared
+# server keeps them (personal-apps, sprite/). Read only when a key is set.
+auth_dir: /home/sprite/apps/state/auth
 
 # Grade all free-text items of a check in one model call. Off by default;
 # the per-item path is the verified one. Turn on where per-call startup

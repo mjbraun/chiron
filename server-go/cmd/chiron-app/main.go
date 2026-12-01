@@ -99,7 +99,7 @@ func command(cfg devconfig.Config, verb string, args map[string]any, timeout flo
 }
 
 func call(cfg devconfig.Config, method, path string, body []byte) (json.RawMessage, error) {
-	req, err := http.NewRequest(method, strings.TrimRight(cfg.URL, "/")+path, bytes.NewReader(body))
+	req, err := http.NewRequest(method, cfg.BookURL()+path, bytes.NewReader(body))
 	if err != nil {
 		return nil, err
 	}

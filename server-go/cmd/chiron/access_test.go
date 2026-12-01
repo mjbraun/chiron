@@ -21,14 +21,14 @@ func accessClient(t *testing.T) (*client, *[]string) {
 		b, _ := json.Marshal(body)
 		asked = append(asked, r.Method+" "+r.URL.Path+" "+string(b))
 		switch {
-		case r.Method == "POST" && r.URL.Path == "/auth/invites":
+		case r.Method == "POST" && r.URL.Path == "/shared/auth/invites":
 			json.NewEncoder(w).Encode(map[string]any{"code": "c0de", "expires_at": "2031-01-05T12:15:00Z"})
-		case r.Method == "GET" && r.URL.Path == "/auth/devices":
+		case r.Method == "GET" && r.URL.Path == "/shared/auth/devices":
 			json.NewEncoder(w).Encode(map[string]any{"devices": []map[string]any{
 				{"id": "ab12", "user": "matt", "name": "Matt's iPad", "app": "chiron", "scopes": []string{"owner"}, "created_at": "2031-01-05T12:00:00Z"},
 				{"id": "cd34", "user": "Anna", "name": "Anna's iPhone", "app": "stylish", "scopes": []string{"stylish:request"}, "created_at": "2031-01-06T12:00:00Z"},
 			}})
-		case r.Method == "DELETE" && r.URL.Path == "/auth/devices/cd34":
+		case r.Method == "DELETE" && r.URL.Path == "/shared/auth/devices/cd34":
 			w.WriteHeader(http.StatusNoContent)
 		default:
 			w.WriteHeader(http.StatusNotFound)
@@ -36,7 +36,7 @@ func accessClient(t *testing.T) (*client, *[]string) {
 		}
 	}))
 	t.Cleanup(srv.Close)
-	return &client{&bookclient.Client{URL: srv.URL, Key: "rootkey", HTTP: srv.Client()}}, &asked
+	return &client{&bookclient.Client{URL: srv.URL + "/chiron", Shared: srv.URL + "/shared", Key: "rootkey", HTTP: srv.Client()}}, &asked
 }
 
 func TestInvitePrintsASetupLinkForAnOwnersDevice(t *testing.T) {
@@ -45,10 +45,10 @@ func TestInvitePrintsASetupLinkForAnOwnersDevice(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if (*asked)[0] != `POST /auth/invites {"scopes":["owner"],"user":"matt"}` {
+	if (*asked)[0] != `POST /shared/auth/invites {"scopes":["owner"],"user":"matt"}` {
 		t.Errorf("asked %q", (*asked)[0])
 	}
-	want := "chiron://server?url=" + strings.ReplaceAll(strings.ReplaceAll(c.URL, ":", "%3A"), "/", "%2F") + "&invite=c0de"
+	want := "chiron://server?url=" + strings.ReplaceAll(strings.ReplaceAll(c.Shared, ":", "%3A"), "/", "%2F") + "&invite=c0de"
 	if !strings.Contains(out, want) || !strings.Contains(out, "2031-01-05T12:15:00Z") {
 		t.Errorf("out %q, want the link %q and when it ends", out, want)
 	}
@@ -60,7 +60,7 @@ func TestInviteForAMemberCarriesTheProjectsScopeAndItsAppsLink(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if (*asked)[0] != `POST /auth/invites {"scopes":["stylish:request"],"user":"Anna"}` {
+	if (*asked)[0] != `POST /shared/auth/invites {"scopes":["stylish:request"],"user":"Anna"}` {
 		t.Errorf("asked %q", (*asked)[0])
 	}
 	if !strings.Contains(out, "stylish://server?url=") || !strings.Contains(out, "&invite=c0de") {
@@ -86,7 +86,7 @@ func TestDevicesListsAndRevokeTakesOneBack(t *testing.T) {
 	if _, err := run(c, "revoke", []string{"cd34"}, nil); err != nil {
 		t.Fatal(err)
 	}
-	if last := (*asked)[len(*asked)-1]; !strings.HasPrefix(last, "DELETE /auth/devices/cd34") {
+	if last := (*asked)[len(*asked)-1]; !strings.HasPrefix(last, "DELETE /shared/auth/devices/cd34") {
 		t.Errorf("asked %q", last)
 	}
 	if _, err := run(c, "revoke", []string{"nope"}, nil); err == nil {

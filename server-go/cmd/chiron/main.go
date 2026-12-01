@@ -2,8 +2,9 @@
 // at every scale, a draft's planning conversation, builds, and the text of
 // what was written. It is how an agent on the Mac sends work to Chiron.
 //
-// The server and its key come from ~/.config/chiron-dev/config (url, key,
-// op_account), or CHIRON_URL and CHIRON_KEY, the same as chiron-dev.
+// The sprite and its key come from ~/.config/chiron-dev/config (url, book,
+// key, op_account), or CHIRON_URL, CHIRON_BOOK and CHIRON_KEY, the same as
+// chiron-dev.
 package main
 
 import (
@@ -61,7 +62,7 @@ func main() {
 		fail(err)
 	}
 	c := &client{&bookclient.Client{
-		URL: strings.TrimRight(cfg.URL, "/"), Key: cfg.Key, HTTP: &http.Client{Timeout: 10 * time.Minute},
+		URL: cfg.BookURL(), Shared: strings.TrimRight(cfg.URL, "/"), Key: cfg.Key, HTTP: &http.Client{Timeout: 10 * time.Minute},
 		Log: func(format string, args ...any) { fmt.Fprintf(os.Stderr, "chiron: "+format+"\n", args...) },
 	}}
 	out, err := run(c, os.Args[1], os.Args[2:], os.Stdin)

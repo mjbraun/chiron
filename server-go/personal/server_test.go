@@ -43,7 +43,7 @@ func (f *fakeBook) serve(w http.ResponseWriter, r *http.Request) {
 		json.NewEncoder(w).Encode(map[string]any{"marks": []map[string]any{{"kind": "comment", "start": 2, "end": 7, "text": "token", "question": "Say more."}}})
 	case r.URL.Path == "/primer/capture":
 		json.NewEncoder(w).Encode(map[string]any{"subject": "primer-new", "status": "planning", "reply_md": "Which part?"})
-	case strings.HasPrefix(r.URL.Path, "/dev/"):
+	case strings.HasPrefix(r.URL.Path, "/shared/") && strings.HasSuffix(r.URL.Path, "/dev/requests"):
 		json.NewEncoder(w).Encode(map[string]any{"id": "r9", "status": "queued", "text": f.last.body["text"]})
 	default:
 		w.WriteHeader(http.StatusNotFound)
@@ -68,7 +68,7 @@ func newChironHarness(t *testing.T) (*harness, *fakeBook) {
 	f := &fakeBook{}
 	books := httptest.NewServer(http.HandlerFunc(f.serve))
 	t.Cleanup(books.Close)
-	book := &bookclient.Client{URL: books.URL, Key: "bookkey", HTTP: books.Client()}
+	book := &bookclient.Client{URL: books.URL, Shared: books.URL + "/shared", Key: "bookkey", HTTP: books.Client()}
 	h := newHarness(t, ChironPack{Book: book}, RequestsPack{Book: book, Projects: []string{"chiron", "stylish"}})
 	return h, f
 }
@@ -164,7 +164,7 @@ func TestTheShelfInClaude(t *testing.T) {
 		t.Errorf("capture: %v %q %v", isErr, out, f.last.body)
 	}
 	out, isErr = call(t, cs, "request_change", map[string]any{"project": "chiron", "text": "make the wrench blue"})
-	if isErr || f.last.path != "/dev/chiron/requests" || f.last.body["text"] != "make the wrench blue" || !strings.Contains(out, `"status": "queued"`) {
+	if isErr || f.last.path != "/shared/chiron/dev/requests" || f.last.body["text"] != "make the wrench blue" || !strings.Contains(out, `"status": "queued"`) {
 		t.Errorf("request: %v %q %s %v", isErr, out, f.last.path, f.last.body)
 	}
 	before := f.last.path

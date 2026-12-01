@@ -39,12 +39,12 @@ func (c *client) invite(args []string) (string, error) {
 		Code      string `json:"code"`
 		ExpiresAt string `json:"expires_at"`
 	}
-	if err := c.Call("POST", "/auth/invites", map[string]any{"user": *user, "scopes": scopes}, &out); err != nil {
+	if err := c.CallShared("POST", "/auth/invites", map[string]any{"user": *user, "scopes": scopes}, &out); err != nil {
 		return "", err
 	}
 	address := strings.TrimRight(*public, "/")
 	if address == "" {
-		address = c.URL
+		address = c.Shared
 	}
 	return fmt.Sprintf("%s://server?url=%s&invite=%s\ngood once, until %s\n", scheme, url.QueryEscape(address), out.Code, out.ExpiresAt), nil
 }
@@ -53,7 +53,7 @@ func (c *client) devices() (string, error) {
 	var out struct {
 		Devices []auth.Device `json:"devices"`
 	}
-	if err := c.Call("GET", "/auth/devices", nil, &out); err != nil {
+	if err := c.CallShared("GET", "/auth/devices", nil, &out); err != nil {
 		return "", err
 	}
 	var b strings.Builder
@@ -67,5 +67,5 @@ func (c *client) revoke(args []string) (string, error) {
 	if len(args) != 1 {
 		return "", fmt.Errorf("%w: revoke needs a device's id", errUsage)
 	}
-	return "", c.Call("DELETE", "/auth/devices/"+url.PathEscape(args[0]), nil, nil)
+	return "", c.CallShared("DELETE", "/auth/devices/"+url.PathEscape(args[0]), nil, nil)
 }

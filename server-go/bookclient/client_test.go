@@ -54,7 +54,7 @@ func (f *fake) serve(w http.ResponseWriter, r *http.Request) {
 		json.NewEncoder(w).Encode(map[string]any{"detail": "no annotations"})
 	case r.URL.Path == "/primer/capture":
 		json.NewEncoder(w).Encode(map[string]any{"subject": "primer-why", "status": "planning", "reply_md": "Which part?", "done": false})
-	case r.URL.Path == "/dev/chiron/requests":
+	case r.URL.Path == "/shared/chiron/dev/requests":
 		json.NewEncoder(w).Encode(map[string]any{"id": "r1", "text": f.last.body["text"], "status": "queued"})
 	default:
 		w.WriteHeader(http.StatusTeapot)
@@ -67,7 +67,7 @@ func newClient(t *testing.T) (*fake, *Client) {
 	f := &fake{}
 	srv := httptest.NewServer(http.HandlerFunc(f.serve))
 	t.Cleanup(srv.Close)
-	return f, &Client{URL: srv.URL, Key: "k1", HTTP: srv.Client()}
+	return f, &Client{URL: srv.URL, Shared: srv.URL + "/shared", Key: "k1", HTTP: srv.Client()}
 }
 
 func TestShelfCarriesTheKey(t *testing.T) {
@@ -140,7 +140,7 @@ func TestCaptureAndRequest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if f.last.path != "/dev/chiron/requests" || req["status"] != "queued" || req["text"] != "make the wrench blue" {
+	if f.last.path != "/shared/chiron/dev/requests" || req["status"] != "queued" || req["text"] != "make the wrench blue" {
 		t.Errorf("request %s %v", f.last.path, req)
 	}
 }

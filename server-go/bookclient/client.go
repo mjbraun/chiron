@@ -21,9 +21,12 @@ import (
 )
 
 type Client struct {
-	URL  string
-	Key  string
-	HTTP *http.Client
+	// URL is where the book answers. Shared is the sprite's address,
+	// where who is let in and every app's change requests are.
+	URL    string
+	Shared string
+	Key    string
+	HTTP   *http.Client
 	// Patience is how long to keep knocking while a hibernated sprite
 	// wakes; 90 seconds when zero.
 	Patience time.Duration
@@ -42,6 +45,15 @@ func (e *APIError) Error() string { return fmt.Sprintf("%d: %s", e.Status, e.Det
 // that is waking answers with a gateway error or no connection at all;
 // those are retried for Patience.
 func (c *Client) Call(method, path string, body any, out any) error {
+	return c.call(c.URL, method, path, body, out)
+}
+
+// CallShared is Call for a route every app on the sprite shares.
+func (c *Client) CallShared(method, path string, body any, out any) error {
+	return c.call(c.Shared, method, path, body, out)
+}
+
+func (c *Client) call(base, method, path string, body any, out any) error {
 	var payload []byte
 	if body != nil {
 		var err error
@@ -55,7 +67,7 @@ func (c *Client) Call(method, path string, body any, out any) error {
 	}
 	deadline := time.Now().Add(patience)
 	for {
-		req, err := http.NewRequest(method, c.URL+path, bytes.NewReader(payload))
+		req, err := http.NewRequest(method, base+path, bytes.NewReader(payload))
 		if err != nil {
 			return err
 		}
@@ -310,6 +322,6 @@ func (c *Client) Capture(in Capture) (map[string]any, error) {
 // the apps the server knows.
 func (c *Client) RequestChange(project, text string) (map[string]any, error) {
 	var out map[string]any
-	err := c.Call("POST", "/dev/"+project+"/requests", map[string]any{"text": text}, &out)
+	err := c.CallShared("POST", "/"+project+"/dev/requests", map[string]any{"text": text}, &out)
 	return out, err
 }

@@ -141,7 +141,7 @@ PROFILE
   echo "checkout at ~/src/chiron ($(git -C /home/sprite/src/chiron rev-parse --short HEAD 2>/dev/null || echo empty))"
   # chiron-app on the sprite talks to the book server directly.
   mkdir -p /home/sprite/.config/chiron-dev
-  printf "url = http://127.0.0.1:8081\nkey = %s\n" "'"$KEY"'" > /home/sprite/.config/chiron-dev/config
+  printf "url = http://127.0.0.1:8082\nbook = http://127.0.0.1:8081\nkey = %s\n" "'"$KEY"'" > /home/sprite/.config/chiron-dev/config
   chmod 600 /home/sprite/.config/chiron-dev/config' 2>&1 | sed 's/^/    /'
 echo "    push the checkout from the Mac with: git push $SPRITE main; then on the sprite: go install ./cmd/chiron-app"
 

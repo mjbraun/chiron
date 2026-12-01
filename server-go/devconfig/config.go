@@ -1,7 +1,10 @@
 // Package devconfig is how the developer-side tools (chiron-dev on the Mac,
-// chiron-app on the sprite) find the server and its key. Settings come from
-// the environment first (CHIRON_URL, CHIRON_KEY), then from
-// ~/.config/chiron-dev/config, "name = value" per line. The key may be a
+// chiron-app on the sprite) find the sprite and its key. Settings come from
+// the environment first (CHIRON_URL, CHIRON_BOOK, CHIRON_KEY), then from
+// ~/.config/chiron-dev/config, "name = value" per line. url is the
+// sprite's address, where every app's shared routes are; the book answers
+// under /chiron there, or at book when that is set (on the sprite itself,
+// where the book's own port is reached without the gate). The key may be a
 // 1Password reference (op://...), resolved with `op read` at run time so
 // the secret never sits in a file.
 package devconfig
@@ -18,6 +21,7 @@ import (
 
 type Config struct {
 	URL       string
+	Book      string
 	Key       string
 	OpAccount string
 }
@@ -38,6 +42,8 @@ func Parse(text string) (Config, error) {
 		switch name {
 		case "url":
 			c.URL = value
+		case "book":
+			c.Book = value
 		case "key":
 			c.Key = value
 		case "op_account":
@@ -47,6 +53,14 @@ func Parse(text string) (Config, error) {
 		}
 	}
 	return c, sc.Err()
+}
+
+// BookURL is where the book server answers.
+func (c Config) BookURL() string {
+	if c.Book != "" {
+		return strings.TrimRight(c.Book, "/")
+	}
+	return strings.TrimRight(c.URL, "/") + "/chiron"
 }
 
 func Load() (Config, error) {
@@ -62,6 +76,9 @@ func Load() (Config, error) {
 	}
 	if v := os.Getenv("CHIRON_URL"); v != "" {
 		c.URL = v
+	}
+	if v := os.Getenv("CHIRON_BOOK"); v != "" {
+		c.Book = v
 	}
 	if v := os.Getenv("CHIRON_KEY"); v != "" {
 		c.Key = v

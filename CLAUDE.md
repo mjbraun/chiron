@@ -8,46 +8,45 @@ is the subject `ai`, `corpus-v2/` is `data`), and an iPad app
 
 You are on the machine that serves the book. Facts that matter:
 
-- The live server is `chiron-server` on `127.0.0.1:8081`, behind
-  `chiron-gate` on `0.0.0.0:8080` (the public URL). Both check who is
-  asking (`Authorization: Bearer` only, never in the URL) on everything
-  but `/ping`, `/auth/enrol` and an installer's files: the root key
-  (`CHIRON_AUTH_TOKEN`, on the sprite and with the shell tools only) or
-  a device's own token, which reaches what its scopes do (`owner`:
-  everything; `<project>:request`: that project's change requests and
-  builds). Devices are in `state/auth/devices.json`; `chiron invite`,
-  `chiron devices` and `chiron revoke` manage them (SPRITE-DEV-PLAN.md
-  phase J). The gate's check means a book server without its key is
-  still closed. Its state
-  under `/home/sprite/chiron/state` is Matt's real learner record. Never
-  point a test or a script at 8080 or 8081.
+- The live server is `chiron-server` on `127.0.0.1:8081`. The way in is
+  `apps-gate` on `0.0.0.0:8080` (the public URL), which is not Chiron's:
+  it, `apps-server` on `127.0.0.1:8082` and `apps-dev-agent` come from
+  `~/src/personal-apps` (`sprite/`; its `PLAN.md` has the routes). The
+  gate sends `/chiron/...` here with `/chiron` taken off, so this
+  server's routes are as `httpapi/server.go` lists them; `/auth/...` and
+  every app's `/<app>/dev/requests`, `/<app>/builds` and
+  `/<app>/advisor` are the shared server's. The gate and this server
+  both check who is asking (`Authorization: Bearer` only, never in the
+  URL): this server takes the root key (`CHIRON_AUTH_TOKEN`, on the
+  sprite and with the shell tools only) or an owner's device token, and
+  nothing from a device let in for less. Devices are in
+  `/home/sprite/apps/state/auth/devices.json` (`auth_dir` in
+  `config.yaml`); `chiron invite`, `chiron devices` and `chiron revoke`
+  manage them through the shared server. Its state under
+  `/home/sprite/chiron/state` is Matt's real learner record. Never point
+  a test or a script at 8080, 8081 or 8082.
 - A throwaway server for experiments: from `server-go`,
   `CHIRON_DRIVE=1 CHIRON_TRANSCRIBE=stub go run ./cmd/chiron-server -addr :8084 -config <a copy of config.yaml with its own state dirs>`.
   Drive mode grades mechanically, serves cached chapters and stubs
   handwriting, so no model budget is spent.
 - Deploy is `make deploy` from this checkout; it keeps a dated copy of the
-  previous binary in `/home/sprite/chiron/bin` for rollback. `make
-  deploy-gate` replaces the way in; do it from tmux.
+  previous binary in `/home/sprite/chiron/bin` for rollback. The gate,
+  the shared server and the agent are deployed from `~/src/personal-apps`
+  (`sprite/deploy <service>`); the gate only from tmux.
+- The shell tools read `~/.config/chiron-dev/config`: `url` is the
+  sprite's address (on the sprite, the shared server's port) and the book
+  is under `/chiron` there, or at `book` when that is set (on the sprite,
+  `http://127.0.0.1:8081`).
 - The iPad app is driven with `chiron-app` (`chiron-app state`,
   `chiron-app open subject=ai`, `chiron-app shot page.png`); it works only
   while the reader has the agent switched on in the app's server settings.
 - Services are `sprite-env services ...`; logs under `/.sprite/logs/services/`.
-- An app whose project has `stylist: true` in `config.yaml` (Stylish)
-  puts its members' questions to a stylist here: `POST
-  /apps/<project>/stylist/turns` starts one, `GET .../turns/{id}` reads
-  the answer, turns kept under `state/stylist/<project>/`
-  (`httpapi/stylist.go`, `server-go/stylist`). The answer is one `claude
-  -p` call (`ClaudeCLI.Research`) whose system prompt and conversation
-  come from the device, so it has web search and no other tool, and none
-  of the server's `CHIRON_` environment; one runs at a time. A device
-  with `<project>:request` reaches these two routes and reads only its
-  own user's turns.
 - `personal-mcp` (`make deploy-mcp`) on `127.0.0.1:8083` is the MCP
   server Claude's connector reaches through the gate at `/mcp`
   (SPRITE-DEV-PLAN.md phase I): its own OAuth authorization server
   (`/oauth/*`, `/.well-known/*`), tokens under `state/mcp/`, tool packs
-  in `server-go/personal` that call the book server on 8081 with the
-  server's key. A new client's code is approved from an owner's device
+  in `server-go/personal` that call the book server on 8081, and the
+  shared server on 8082 for a change request, with the server's key. A new client's code is approved from an owner's device
   (`POST /oauth/approvals`); `GET /oauth/grants` lists
   what is granted and `DELETE /oauth/grants/{id}` takes it back. Each
   call renews a ten-minute hold on the sprite (runtime task `mcp`), since
@@ -64,36 +63,20 @@ You are on the machine that serves the book. Facts that matter:
   `curl -fsSL https://claude.ai/install.sh | bash` instead.
 - Never push to GitHub unless Matt asks in the conversation, even though
   the credential here allows it.
-- `chiron-dev-agent` (a service; `make deploy-agent`) takes change
-  requests the apps send (`state/requests/<project>/`, one project per
-  entry in `config.yaml`'s `projects:`) and runs Claude Code on them in
-  a worktree under `~/src/work/<project>`, then the project's test
-  command, then, if the app changed, has the build Mac build and test
-  the branch (`ssh macbook build <project> <branch>`) with one retry
-  through Claude Code on red; only then fast-forwards `main`, runs the
-  project's deploy if its server changed, and fetches the build under
-  `builds/<project>/`. Matt's tap on "Request a change" is the permission
-  for that deploy. A failed request keeps its worktree for a person; `git
-  worktree list` in the project's repo shows them. Once `main` has the
-  change a deploy or a build fetch that fails leaves the request `merged`
-  (with `pending`: `deploy` or `app-build`), worktree gone; the next
-  request that gets through that step carries every merged one to
-  `ready`. When Claude Code would be guessing it ends
-  with `QUESTION: ...`; the request waits (status `waiting`, the
-  wrench fills orange), Matt answers in the requests card (`POST
-  /dev/{project}/requests/{id}/answer`), and the request is queued again into the
-  same worktree with the questions and answers in its brief. A request that was a question ends with `ANSWER: ...`: the request is
-  `answered`, nothing is changed, and its worktree goes. While it works a request, the agent holds
-  the sprite awake with a runtime task (`sprite-env curl /v1/tasks`
-  lists it as `request-<project>-<id>`); nothing else keeps a sprite from pausing
-  when no one is connected.
+- Change requests, the builds the devices install and Stylish's advisor
+  are not served from this repo: `apps-server` and `apps-dev-agent`
+  (`~/src/personal-apps/sprite`) take a request, run Claude Code on it in
+  a worktree under `~/src/work/<app>`, have the build Mac verify it, merge
+  and run this repo's `make deploy` when the server changed. Matt's tap
+  on "Request a change" is the permission for that deploy. Which apps
+  there are, and what tests and deploys each, is `~/apps/apps.yaml`.
 
 ## Everywhere
 
 - `LESSONS.md` holds what cost more than ten minutes to learn. Read it
   before debugging; add to it in the same commit as the fix. A lesson
   about building, signing, testing or shipping any of Matt's apps, not
-  Chiron's own code, goes in `~/dev/mjbraun/apple-build/LESSONS.md`
+  Chiron's own code, goes in `~/dev/mjbraun/personal-apps/skill/LESSONS.md`
   (the `apple-build` skill), which Stylish's sessions read too.
 - Tests: `make test` (Go and the page script); corpus lint: `make lint`.
 - `corpus-taps <unit dir>` (from `server-go`, `go run ./cmd/corpus-taps`)
@@ -106,10 +89,13 @@ You are on the machine that serves the book. Facts that matter:
   `-spec corpus/authoring-spec.md`. A stored chapter of a unit in
   progress is dropped when its bank changes; nothing else to clear.
 - App tests and Simulator walks need the Mac: `scripts/sim-run.sh test`,
-  `scripts/sim-verify.sh`. The Mac runs the same app as a Catalyst build:
+  `scripts/sim-verify.sh`. `scripts/sim-server.sh` is the sprite's shape
+  with no key: a gate, the shared server and the book, the first two
+  built from `../personal-apps/sprite`. The Mac runs the same app as a Catalyst build:
   `scripts/mac-run.sh` (build, run, test, harness).
-- "Request a change" in the app is the `DevRequests` package from
-  `~/dev/mjbraun/apple-build` (a path dependency in `project.yml`),
+- "Request a change" in the app is the `DevRequests` library of the
+  Swift package in `~/dev/mjbraun/personal-apps/swift` (a path
+  dependency in `project.yml`),
   shared with Matt's other apps: `Library.changes` is its store, the
   views take it from the environment, and the harness's state and
   screenshot go with a request as the `RequestContext`. Chiron keeps no

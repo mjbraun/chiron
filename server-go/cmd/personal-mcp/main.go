@@ -27,9 +27,10 @@ func main() {
 	listen := flag.String("listen", "127.0.0.1:8083", "listen address, on loopback behind the gate")
 	issuer := flag.String("issuer", "", "the public URL the gate answers on, with no path")
 	book := flag.String("book", "http://127.0.0.1:8081", "the book server")
-	config := flag.String("config", "", "the book server's config.yaml, for its projects")
+	shared := flag.String("shared", "http://127.0.0.1:8082", "the sprite's shared server, which takes the apps' change requests")
+	apps := flag.String("apps", "", "the sprite's apps.yaml, for the apps a change can be requested of")
 	state := flag.String("state", "", "where clients and grants are kept")
-	authDir := flag.String("auth", "", "where the book server keeps the devices it has let in; empty knows the key alone")
+	authDir := flag.String("auth", "", "where the shared server keeps the devices it has let in; empty knows the key alone")
 	spriteAPI := flag.String("sprite-api", "/.sprite/api.sock", "the sprite runtime's API, which holds the sprite awake while a client is talking")
 	flag.Parse()
 	if *issuer == "" || *state == "" {
@@ -42,14 +43,14 @@ func main() {
 		log.Fatal("CHIRON_AUTH_TOKEN is required")
 	}
 	var projects []string
-	if *config != "" {
-		ps, err := devagent.LoadProjects(*config)
+	if *apps != "" {
+		ps, err := devagent.LoadApps(*apps)
 		if err != nil {
-			log.Fatalf("projects: %v", err)
+			log.Fatalf("apps: %v", err)
 		}
 		projects = devagent.ProjectNames(ps)
 	}
-	client := &bookclient.Client{URL: strings.TrimRight(*book, "/"), Key: key, HTTP: &http.Client{Timeout: 5 * time.Minute}, Patience: 10 * time.Second,
+	client := &bookclient.Client{URL: strings.TrimRight(*book, "/"), Shared: strings.TrimRight(*shared, "/"), Key: key, HTTP: &http.Client{Timeout: 5 * time.Minute}, Patience: 10 * time.Second,
 		Log: func(format string, args ...any) { log.Printf("book: "+format, args...) }}
 	cfg := personal.Config{
 		Issuer: strings.TrimRight(*issuer, "/"), Key: key, StateDir: *state,
