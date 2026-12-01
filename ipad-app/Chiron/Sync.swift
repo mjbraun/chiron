@@ -93,6 +93,9 @@ final class Sync: ObservableObject, ChironService {
     @Published var baseURL: String {
         didSet { UserDefaults.standard.set(baseURL, forKey: "baseURL") }
     }
+    /// What Chiron's routes start with on the sprite, where each app's
+    /// are under its name.
+    let prefix = "/\(Sync.project)"
     /// Saved servers. The selected one drives baseURL and supplies its own key.
     let servers = ServerStore()
     var serverID: UUID? { servers.selected?.id }
@@ -459,13 +462,14 @@ final class Sync: ObservableObject, ChironService {
         return data
     }
 
-    /// The project this app is on the sprite: its request queue and its
-    /// builds are under this name (SPRITE-DEV-PLAN.md phase H).
-    static let project = "chiron"
+    /// The project this app is on the sprite: the book server, its
+    /// request queue and its builds are under this name
+    /// (SPRITE-DEV-PLAN.md phase H).
+    nonisolated static let project = "chiron"
 
     /// The build of the app the build Mac made last (SPRITE-DEV-PLAN.md phase F).
     func latestBuild() async throws -> AppBuild {
-        try await get("/builds/\(Self.project)/latest", timeout: 10)
+        try await get("/builds/latest", timeout: 10)
     }
 
     /// "Request a change": the words, where the reader was, and a picture.
@@ -474,11 +478,11 @@ final class Sync: ObservableObject, ChironService {
     func requestChange(text: String, state: [String: Any], screenshotPNG: Data?, clientID: String) async throws -> ChangeRequest {
         var body: [String: Any] = ["text": text, "state": state, "client_id": clientID]
         if let png = screenshotPNG { body["screenshot_png_b64"] = png.base64EncodedString() }
-        return try await post("/dev/\(Self.project)/requests", body: try JSONSerialization.data(withJSONObject: body), timeout: 30)
+        return try await post("/dev/requests", body: try JSONSerialization.data(withJSONObject: body), timeout: 30)
     }
 
     func changeRequests() async throws -> [ChangeRequest] {
-        try await get("/dev/\(Self.project)/requests", timeout: 10)
+        try await get("/dev/requests", timeout: 10)
     }
 
     func alerts(since: String?) async throws -> [MachineAlert] {
@@ -488,7 +492,7 @@ final class Sync: ObservableObject, ChironService {
     }
 
     func answerRequest(id: String, answer: String) async throws -> ChangeRequest {
-        try await post("/dev/\(Self.project)/requests/\(id)/answer", body: try JSONSerialization.data(withJSONObject: ["answer": answer]), timeout: 30)
+        try await post("/dev/requests/\(id)/answer", body: try JSONSerialization.data(withJSONObject: ["answer": answer]), timeout: 30)
     }
 
     /// Clients asking to use the apps through the MCP server on the sprite
@@ -548,8 +552,19 @@ final class Sync: ObservableObject, ChironService {
         }
     }
 
+    /// Where a path is on the sprite: under the app's name, unless it is
+    /// one the sprite keeps for every app (who a device is, the
+    /// connector's clients, the shell).
+    nonisolated static func route(_ path: String, under prefix: String) -> String {
+        let first = path.dropFirst().prefix { $0 != "/" && $0 != "?" }
+        return ["auth", "oauth", "ssh"].contains(String(first)) ? path : prefix + path
+    }
+
+    /// Where a path is on the selected server.
+    func route(_ path: String) -> String { Self.route(path, under: prefix) }
+
     private func request(_ path: String, timeout: TimeInterval) throws -> URLRequest {
-        guard let url = URL(string: "\(baseURL)\(path)") else { throw ServiceError.badURL }
+        guard let url = URL(string: "\(baseURL)\(route(path))") else { throw ServiceError.badURL }
         var req = URLRequest(url: url, timeoutInterval: timeout)
         Credentials.authorize(&req, serverID: serverID)
         return req

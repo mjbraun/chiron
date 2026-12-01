@@ -180,7 +180,7 @@ final class TeachModel: ObservableObject {
     /// and coming back would otherwise show an empty conversation while a book
     /// is still being written. Re-attach to whatever is still running.
     func adoptRunningJob() async {
-        guard job == nil, let url = URL(string: "\(sync.baseURL)/teach/jobs") else { return }
+        guard job == nil, let url = URL(string: "\(sync.baseURL)\(sync.route("/teach/jobs"))") else { return }
         var listReq = URLRequest(url: url, timeoutInterval: 10)
         Credentials.authorize(&listReq, serverID: sync.serverID)
         guard let (data, _) = try? await URLSession.shared.data(for: listReq),
@@ -195,7 +195,7 @@ final class TeachModel: ObservableObject {
     func poll() async {
         while let j = job, !j.done, !Task.isCancelled {
             try? await Task.sleep(nanoseconds: 5_000_000_000)
-            guard let url = URL(string: "\(sync.baseURL)/teach/jobs?slug=\(slug)") else { return }
+            guard let url = URL(string: "\(sync.baseURL)\(sync.route("/teach/jobs?slug=\(slug)"))") else { return }
             var pollReq = URLRequest(url: url, timeoutInterval: 10)
             Credentials.authorize(&pollReq, serverID: sync.serverID)
             if let (data, _) = try? await URLSession.shared.data(for: pollReq),
@@ -206,7 +206,7 @@ final class TeachModel: ObservableObject {
     }
 
     private func post<T: Decodable>(_ path: String, _ body: Data, timeout: TimeInterval) async throws -> T {
-        guard let url = URL(string: "\(sync.baseURL)\(path)") else { throw URLError(.badURL) }
+        guard let url = URL(string: "\(sync.baseURL)\(sync.route(path))") else { throw URLError(.badURL) }
         var req = URLRequest(url: url, timeoutInterval: timeout)
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")

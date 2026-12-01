@@ -11,9 +11,9 @@ settings:
     MACOSX_DEPLOYMENT_TARGET: "26.0"
 packages:
   # "Request a change": the client every one of Matt's apps carries, from
-  # the apple-build repo beside this one (SPRITE-DEV-PLAN.md phase H4).
-  DevRequests:
-    path: ../../apple-build/DevRequests
+  # the personal-apps repo beside this one (SPRITE-DEV-PLAN.md phase H4).
+  PersonalApps:
+    path: ../../personal-apps/swift
   # The shell: SwiftTerm draws the terminal, Citadel speaks SSH (pure Swift,
   # on SwiftNIO) through the gate's tunnel.
   SwiftTerm:
@@ -27,7 +27,8 @@ targets:
     type: application
     platform: iOS
     dependencies:
-      - package: DevRequests
+      - package: PersonalApps
+        product: DevRequests
       - package: SwiftTerm
       - package: Citadel
       - target: ChironShare

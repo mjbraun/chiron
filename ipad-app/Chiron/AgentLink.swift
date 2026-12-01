@@ -63,7 +63,7 @@ final class AgentLink: ObservableObject {
         while base.hasSuffix("/") { base.removeLast() }
         base = base.replacingOccurrences(of: "^http", with: "ws", options: .regularExpression)
         let name = UIDevice.current.name.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? "iPad"
-        guard let url = URL(string: "\(base)/agent/app?name=\(name)") else { return false }
+        guard let url = URL(string: "\(base)\(sync.route("/agent/app?name=\(name)"))") else { return false }
         var req = URLRequest(url: url, timeoutInterval: 30)
         Credentials.authorize(&req, serverID: sync.serverID)
         let ws = URLSession.shared.webSocketTask(with: req)

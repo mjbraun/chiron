@@ -52,6 +52,22 @@ final class SyncTests: XCTestCase {
         XCTAssertEqual(t.tries, 1)
     }
 
+    /// On the sprite everything of Chiron's is under its name, the book
+    /// server's routes and its change requests and builds alike; what the
+    /// sprite keeps for every app stays at the root. A book server
+    /// reached with no gate before it has no prefix to take off.
+    func testChironsRoutesAreUnderItsNameAndTheSpritesOwnAtTheRoot() {
+        XCTAssertEqual(Sync.route("/subjects", under: "/chiron"), "/chiron/subjects")
+        XCTAssertEqual(Sync.route("/state?subject=ai", under: "/chiron"), "/chiron/state?subject=ai")
+        XCTAssertEqual(Sync.route("/dev/requests", under: "/chiron"), "/chiron/dev/requests")
+        XCTAssertEqual(Sync.route("/builds/latest", under: "/chiron"), "/chiron/builds/latest")
+        XCTAssertEqual(Sync.route("/authors", under: "/chiron"), "/chiron/authors", "only the whole first segment counts")
+        XCTAssertEqual(Sync.route("/auth/me", under: "/chiron"), "/auth/me")
+        XCTAssertEqual(Sync.route("/oauth/grants/g1", under: "/chiron"), "/oauth/grants/g1")
+        XCTAssertEqual(Sync.route("/ssh", under: "/chiron"), "/ssh")
+        XCTAssertEqual(Sync.route("/subjects", under: ""), "/subjects")
+    }
+
     func testTheTriesRunOut() async {
         let t = Tally()
         do {
@@ -73,8 +89,8 @@ final class SyncTests: XCTestCase {
 private final class StubServer: URLProtocol {
     static let host = "stub.test"
     static let answers: [String: (Int, String)] = [
-        "/health": (200, #"{"ok":true,"llm":{"connected":true}}"#),
-        "/builds/chiron/latest": (404, #"{"error":"no build yet"}"#),
+        "/chiron/health": (200, #"{"ok":true,"llm":{"connected":true}}"#),
+        "/chiron/builds/latest": (404, #"{"error":"no build yet"}"#),
     ]
 
     override class func canInit(with request: URLRequest) -> Bool { request.url?.host == host }
@@ -103,7 +119,7 @@ final class ConnectedBadgeTests: XCTestCase {
         defer { sync.baseURL = saved }
         sync.baseURL = "http://\(StubServer.host)"
         await sync.probe()
-        XCTAssertTrue(sync.connected, "the stub answers /health")
+        XCTAssertTrue(sync.connected, "the stub answers /chiron/health")
 
         do {
             _ = try await sync.latestBuild()
